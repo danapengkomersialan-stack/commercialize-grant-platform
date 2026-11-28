@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022"],
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  },
+  "include": [
+    "./**/*.ts",
+    "../server/**/*.ts",
+    "../src/constants/**/*.ts",
+    "../src/services/jotformParser.ts",
+    "../src/services/reviewerAssignment.ts",
+    "../src/types/**/*.ts"
+  ]
+}
