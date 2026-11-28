@@ -124,50 +124,46 @@ function parseMultipartFormData(raw: string, contentType: string): Record<string
   return result;
 }
 
+function normalizeParsedObject(obj: Record<string, any>): Record<string, any> {
+  const out: Record<string, any> = { ...obj };
+  if (typeof out.rawRequest === 'string') {
+    try {
+      out.rawRequest = JSON.parse(out.rawRequest);
+    } catch {
+      // keep raw string if not JSON
+    }
+  }
+  return out;
+}
+
 function parseWebhookBody(rawBuf: Buffer, contentType: string): Record<string, any> {
   const text = rawBuf.toString('utf8').trim();
   if (!text) return {};
 
   const lowerCt = (contentType || '').toLowerCase();
   if (lowerCt.includes('multipart/form-data')) {
-    return parseMultipartFormData(rawBuf.toString('latin1'), contentType);
+    return parseMultipartFormData(rawBuf.toString('utf8'), contentType);
   }
   if (lowerCt.includes('application/x-www-form-urlencoded')) {
     const params = new URLSearchParams(text);
     const obj: Record<string, any> = {};
     for (const [k, v] of params.entries()) {
-      if (k === 'rawRequest') {
-        try {
-          obj[k] = JSON.parse(v);
-        } catch {
-          obj[k] = v;
-        }
-      } else {
-        obj[k] = v;
-      }
+      obj[k] = v;
     }
-    return obj;
+    return normalizeParsedObject(obj);
   }
 
   try {
-    return JSON.parse(text);
+    return normalizeParsedObject(JSON.parse(text));
   } catch {
     // Attempt URL-encoded fallback if Jotform omitted Content-Type
     if (text.includes('rawRequest=') || text.includes('submissionID=')) {
       const params = new URLSearchParams(text);
       const obj: Record<string, any> = {};
       for (const [k, v] of params.entries()) {
-        if (k === 'rawRequest') {
-          try {
-            obj[k] = JSON.parse(v);
-          } catch {
-            obj[k] = v;
-          }
-        } else {
-          obj[k] = v;
-        }
+        obj[k] = v;
       }
-      return obj;
+      return normalizeParsedObject(obj);
     }
     throw new Error('Unsupported or malformed webhook payload format.');
   }
@@ -181,7 +177,11 @@ function verifyWebhookSecret(req: IncomingMessage): boolean {
   let queryToken = '';
   try {
     const urlObj = new URL(req.url || '/', 'http://localhost');
-    queryToken = (urlObj.searchParams.get('token') || '').trim();
+    queryToken = (
+      urlObj.searchParams.get('token') ||
+      urlObj.searchParams.get('secret') ||
+      ''
+    ).trim();
   } catch {
     queryToken = '';
   }
@@ -794,9 +794,20 @@ export async function handleJotformWebhookNodeRequest(
   }
 
   try {
-    const rawBuf = await readRawBody(req);
-    const contentType = String(req.headers['content-type'] || '');
-    const payload = parseWebhookBody(rawBuf, contentType);
+    const existingBody = (req as any).body;
+    let payload: Record<string, any>;
+    if (
+      existingBody !== undefined &&
+      existingBody !== null &&
+      typeof existingBody === 'object' &&
+      !Buffer.isBuffer(existingBody)
+    ) {
+      payload = normalizeParsedObject(existingBody);
+    } else {
+      const rawBuf = await readRawBody(req);
+      const contentType = String(req.headers['content-type'] || '');
+      payload = parseWebhookBody(rawBuf, contentType);
+    }
     const rawAnswers = extractJotformRawAnswers(payload);
     const incomingAppId = extractIncomingApplicationId(payload, rawAnswers);
 

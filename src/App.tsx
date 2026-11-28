@@ -1,16 +1,31 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { GrantStore } from './services/grantStore';
 import { GrantApplication, EmailNotification, GrantStatus, AnalystProfile } from './types/grant';
 import { GrantCRM } from './components/crm/GrantCRM';
-import { AnalystDirectory } from './components/crm/AnalystDirectory';
-import { TreemapChart } from './components/dashboard/TreemapChart';
-import { ApplicantPortal } from './components/applicant/ApplicantPortal';
-import { EmailCenter } from './components/email/EmailCenter';
-import { JotformHub } from './components/jotform/JotformHub';
-import { DocumentationHub } from './components/docs/DocumentationHub';
 import { DualReviewerModal } from './components/review/DualReviewerModal';
-import { DatabaseConfigModal } from './components/common/DatabaseConfigModal';
 import { isSupabaseConfigured } from './services/supabase';
+
+const AnalystDirectory = lazy(() =>
+  import('./components/crm/AnalystDirectory').then((m) => ({ default: m.AnalystDirectory }))
+);
+const TreemapChart = lazy(() =>
+  import('./components/dashboard/TreemapChart').then((m) => ({ default: m.TreemapChart }))
+);
+const ApplicantPortal = lazy(() =>
+  import('./components/applicant/ApplicantPortal').then((m) => ({ default: m.ApplicantPortal }))
+);
+const EmailCenter = lazy(() =>
+  import('./components/email/EmailCenter').then((m) => ({ default: m.EmailCenter }))
+);
+const JotformHub = lazy(() =>
+  import('./components/jotform/JotformHub').then((m) => ({ default: m.JotformHub }))
+);
+const DocumentationHub = lazy(() =>
+  import('./components/docs/DocumentationHub').then((m) => ({ default: m.DocumentationHub }))
+);
+const DatabaseConfigModal = lazy(() =>
+  import('./components/common/DatabaseConfigModal').then((m) => ({ default: m.DatabaseConfigModal }))
+);
 import {
   Building2,
   PieChart,
@@ -116,6 +131,28 @@ export default function App() {
   useEffect(() => {
     reloadData();
     void handleSyncFromSupabase(false);
+
+    const interval = window.setInterval(async () => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      try {
+        const [appRes, analystRes] = await Promise.all([
+          GrantStore.syncApplicationsFromSupabase(),
+          GrantStore.syncAnalystsFromSupabase(),
+        ]);
+        if (appRes.syncedFromDb) {
+          setApplications(appRes.applications);
+          setNotifications(appRes.notifications);
+          setBaselineThreshold(appRes.baselineThreshold);
+        }
+        if (analystRes.syncedFromDb) {
+          setAnalysts(analystRes.analysts);
+        }
+      } catch {
+        // silent background poll
+      }
+    }, 10000);
+
+    return () => window.clearInterval(interval);
   }, []);
 
   const handleCreateApplication = (appData: any) => {
@@ -447,75 +484,83 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-6">
-        {activeTab === 'crm' && (
-          <GrantCRM
-            applications={applications}
-            analysts={analysts}
-            baselineThreshold={baselineThreshold}
-            onUpdateBaseline={handleUpdateBaseline}
-            onOpenReviewModal={(app) => setReviewingApp(app)}
-            onAssignAnalyst={handleAssignAnalyst}
-            onUpdateStatus={handleUpdateStatus}
-            onOpenEmailCenterWithRecipient={(app) => {
-              setPreselectedEmailApp(app);
-              setActiveTab('email');
-            }}
-            onDataRefresh={reloadData}
-            onSyncFromSupabase={() => handleSyncFromSupabase(true)}
-            isSyncingDb={isSyncingDb}
-            lang={lang}
-          />
-        )}
+        <Suspense
+          fallback={
+            <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500">
+              Loading module...
+            </div>
+          }
+        >
+          {activeTab === 'crm' && (
+            <GrantCRM
+              applications={applications}
+              analysts={analysts}
+              baselineThreshold={baselineThreshold}
+              onUpdateBaseline={handleUpdateBaseline}
+              onOpenReviewModal={(app) => setReviewingApp(app)}
+              onAssignAnalyst={handleAssignAnalyst}
+              onUpdateStatus={handleUpdateStatus}
+              onOpenEmailCenterWithRecipient={(app) => {
+                setPreselectedEmailApp(app);
+                setActiveTab('email');
+              }}
+              onDataRefresh={reloadData}
+              onSyncFromSupabase={() => handleSyncFromSupabase(true)}
+              isSyncingDb={isSyncingDb}
+              lang={lang}
+            />
+          )}
 
-        {activeTab === 'treemap' && (
-          <TreemapChart
-            applications={applications}
-            onSelectApplication={(app) => {
-              setReviewingApp(app);
-            }}
-          />
-        )}
+          {activeTab === 'treemap' && (
+            <TreemapChart
+              applications={applications}
+              onSelectApplication={(app) => {
+                setReviewingApp(app);
+              }}
+            />
+          )}
 
-        {activeTab === 'analysts' && (
-          <AnalystDirectory
-            applications={applications}
-            analysts={analysts}
-            onAddAnalyst={handleAddAnalyst}
-            onUpdateAnalyst={handleUpdateAnalyst}
-            onToggleAnalystStatus={handleToggleAnalystStatus}
-            onSyncAnalysts={handleSyncAnalysts}
-            onOpenDbModal={() => setShowDbModal(true)}
-            lang={lang}
-          />
-        )}
+          {activeTab === 'analysts' && (
+            <AnalystDirectory
+              applications={applications}
+              analysts={analysts}
+              onAddAnalyst={handleAddAnalyst}
+              onUpdateAnalyst={handleUpdateAnalyst}
+              onToggleAnalystStatus={handleToggleAnalystStatus}
+              onSyncAnalysts={handleSyncAnalysts}
+              onOpenDbModal={() => setShowDbModal(true)}
+              lang={lang}
+            />
+          )}
 
-        {activeTab === 'applicant' && (
-          <ApplicantPortal
-            onSubmitApplication={handleCreateApplication}
-            existingApplications={applications}
-          />
-        )}
+          {activeTab === 'applicant' && (
+            <ApplicantPortal
+              onSubmitApplication={handleCreateApplication}
+              existingApplications={applications}
+            />
+          )}
 
-        {activeTab === 'email' && (
-          <EmailCenter
-            notifications={notifications}
-            applications={applications}
-            onDispatchEmail={handleDispatchEmail}
-            preselectedApp={preselectedEmailApp}
-          />
-        )}
+          {activeTab === 'email' && (
+            <EmailCenter
+              notifications={notifications}
+              applications={applications}
+              onDispatchEmail={handleDispatchEmail}
+              preselectedApp={preselectedEmailApp}
+            />
+          )}
 
-        {activeTab === 'jotform' && (
-          <JotformHub
-            onProcessWebhook={handleProcessJotform}
-            onViewApplication={() => {
-              setActiveTab('crm');
-            }}
-            onSyncFromSupabase={() => handleSyncFromSupabase(false)}
-          />
-        )}
+          {activeTab === 'jotform' && (
+            <JotformHub
+              onProcessWebhook={handleProcessJotform}
+              onViewApplication={() => {
+                setActiveTab('crm');
+              }}
+              onSyncFromSupabase={() => handleSyncFromSupabase(false)}
+            />
+          )}
 
-        {activeTab === 'docs' && <DocumentationHub />}
+          {activeTab === 'docs' && <DocumentationHub />}
+        </Suspense>
       </main>
 
       {/* Dual Reviewer Scoring Modal */}
@@ -531,15 +576,19 @@ export default function App() {
       )}
 
       {/* Supabase Environment & Connectivity Modal */}
-      <DatabaseConfigModal
-        isOpen={showDbModal}
-        applicationCount={applications.length}
-        onClearAllApplications={handleClearAllApplications}
-        onClose={() => {
-          setShowDbModal(false);
-          void handleSyncFromSupabase(true);
-        }}
-      />
+      {showDbModal && (
+        <Suspense fallback={null}>
+          <DatabaseConfigModal
+            isOpen={showDbModal}
+            applicationCount={applications.length}
+            onClearAllApplications={handleClearAllApplications}
+            onClose={() => {
+              setShowDbModal(false);
+              void handleSyncFromSupabase(true);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Clean Institutional Footer */}
       <footer className="bg-white border-t border-slate-200 px-6 py-4 mt-auto">
