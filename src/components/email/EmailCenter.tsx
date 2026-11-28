@@ -44,8 +44,8 @@ Dana Pengkomersialan Division`,
 You have been designated as an independent accredited reviewer for Commercialize Grant application {{application_id}} ({{company_name}}).
 
 Innovation Title: {{product_name}}
-Sector: {{sector}}
-Technology Readiness Level: TRL {{trl}}
+Sector / Industry: {{sector}}
+Technology & Commercial Readiness: TRL {{trl}} / CRL {{crl}}
 
 Please access your Reviewer Scoring Portal to evaluate the proposal against the 5 weighted rubric dimensions:
 - Commercial Potential & Market Demand (25%)
@@ -151,6 +151,7 @@ export const EmailCenter: React.FC<EmailCenterProps> = ({
   const [filterRole, setFilterRole] = useState<string>('all');
   const [searchEmail, setSearchEmail] = useState('');
   const [previewEmail, setPreviewEmail] = useState<EmailNotification | null>(null);
+  const [dispatchNotice, setDispatchNotice] = useState<string | null>(null);
 
   // Sync template when app or template changes
   const activeTemplate = EMAIL_TEMPLATES.find((t) => t.id === selectedTemplateId) || EMAIL_TEMPLATES[0];
@@ -164,8 +165,9 @@ export const EmailCenter: React.FC<EmailCenterProps> = ({
       .replace(/{{applicant_name}}/g, targetApp.applicant.fullName)
       .replace(/{{product_name}}/g, targetApp.technology.productName)
       .replace(/{{funding_requested}}/g, targetApp.market.fundingRequested.toLocaleString())
-      .replace(/{{sector}}/g, targetApp.company.sector)
+      .replace(/{{sector}}/g, targetApp.company.industry || targetApp.company.sector)
       .replace(/{{trl}}/g, String(targetApp.technology.trlLevel))
+      .replace(/{{crl}}/g, String(targetApp.technology.crlValidation?.crlLevel ?? '-'))
       .replace(/{{score}}/g, targetApp.compositeScore ? String(targetApp.compositeScore) : '82.5');
   };
 
@@ -204,8 +206,8 @@ export const EmailCenter: React.FC<EmailCenterProps> = ({
       templateType: activeTemplate.id,
     });
 
-    // Reset or keep updated
-    alert('Email successfully dispatched to recipient queue.');
+    setDispatchNotice(`Email successfully dispatched to ${recipientToSend}.`);
+    setTimeout(() => setDispatchNotice(null), 4000);
   };
 
   const filteredNotifications = notifications.filter((n) => {
@@ -311,6 +313,13 @@ export const EmailCenter: React.FC<EmailCenterProps> = ({
                 className="w-full border border-slate-200 rounded-md p-2.5 font-mono text-[11px] leading-relaxed"
               />
             </div>
+
+            {dispatchNotice && (
+              <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-md text-emerald-800 text-[11px] font-semibold flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>{dispatchNotice}</span>
+              </div>
+            )}
 
             <button
               type="submit"

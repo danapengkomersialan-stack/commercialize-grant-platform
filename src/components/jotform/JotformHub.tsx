@@ -1,16 +1,20 @@
 import React, { useState } from 'react';
 import { GrantApplication } from '../../types/grant';
 import {
+  JOTFORM_FORM_1_ID,
+  JOTFORM_FORM_1_URL,
+  JOTFORM_FORM_1_TITLE,
+} from '../../constants/form1Config';
+import {
   Webhook,
   Play,
   CheckCircle2,
   Copy,
   ExternalLink,
   Code,
-  FileJson,
-  Layers,
   ArrowRight,
   Paperclip,
+  AlertCircle,
 } from 'lucide-react';
 
 interface JotformHubProps {
@@ -20,41 +24,104 @@ interface JotformHubProps {
 
 const FORM_1_INTAKE_PAYLOAD = {
   submissionID: '5982104928104821',
-  formID: '24098234821901',
+  formID: JOTFORM_FORM_1_ID,
   ip: '175.143.28.19',
   rawRequest: {
-    company_name: 'NanoCarbon Membrane Systems Sdn Bhd',
-    ssm_number: '202301048920 (1489021-T)',
-    sector: 'Clean Energy & Mobility',
-    state: 'Penang',
-    annual_turnover: 1450000,
-    funding_requested: 800000,
-    trl: 7,
-    applicant_name: 'Dr. Raymond Tan Choo Hock',
-    email: 'raymond.tan@nanocarbon.my',
-    phone: '+60 12-482 9910',
+    q5_namaPermohon: 'Dr. Raymond Tan Choo Hock',
+    q9_namaOrganisasi: 'NanoCarbon Membrane Systems Sdn Bhd',
+    q10_jawatan: 'Ketua Pegawai Teknologi (CTO)',
+    q11_alamatEmel: 'raymond.tan@nanocarbon.my',
+    q12_nomborTelefon: '+60 12-482 9910',
+    q13_kategoriOrganisasi: 'Syarikat Pemula (Startup)',
+    q14_nomborPendaftaran: '202301048920 (1489021-T)',
+    q15_tarikhPenubuhan: { day: '12', month: '04', year: '2023' },
+    q16_alamatBerdaftar: 'Plot 21, Bayan Lepas Free Industrial Zone, 11900 Pulau Pinang',
+    q17_alamatNegeri: 'Pulau Pinang',
+    q18_lamanSesawang: 'https://nanocarbon.my',
+    q19_industri: 'Alam Sekitar dan Teknologi Hijau',
+    q21_statusBumiputera: 'Ya',
+    q22_adakahAnda: 'Ya',
+    q23_siapakahPemilik: 'NanoCarbon Membrane Systems Sdn Bhd (MyIPO PI2024001829)',
+    q36_kategoriPemegang: {
+      'Pemegang saham individu warganegara Malaysia': ['75'],
+      'Pemegang saham individu warga asing': ['5'],
+      'Pemegang saham korporat': ['20'],
+    },
+    q38_jumlah38: '100',
+    q40_namaPemegang: 'Penang GreenTech Ventures Sdn Bhd',
+    q41_negaraPemerbadanan: 'Malaysia',
+    q42_nomborPendaftaran42: '202001014210 (1370530-A)',
+    q43_peratusanPegangan: '20',
+    q44_adakahPemegang: 'Tidak',
+    q45_adakahSyarikat: 'Ya',
+    q48_adakahPrototaip: 'Ya',
+    q49_diManakah: 'Persekitaran operasi',
+    q50_bilakahDemonstrasi: { day: '18', month: '09', year: '2026' },
+    q51_siapakahYang: 'Rakan industri',
+    q52_apakahYang:
+      'Kartrij penyahgaraman membran grafena-oksida diuji di 2 loji air sisa semikonduktor di Bayan Lepas dengan pengurangan penggunaan tenaga sebanyak 38%.',
+    q53_dokumenSokongan: [
+      'https://files.jotform.com/uploads/NanoCarbon_TRL7_Operational_Test_Report.pdf',
+    ],
+    q54_apakahTahap: 'TRL 7: Beroperasi sepenuhnya dalam persekitaran sebenar',
+    q56_adakahAnda56: 'Ya',
+    q57_adakahPenyelesaian: 'Ya',
+    q58_bilanganBakal: '6',
+    q59_apakahAktiviti: 'Projek rintis',
+    q60_apakahHasil:
+      '3 kilang semikonduktor telah mengesahkan kejayaan projek rintis dan mengeluarkan LOI bagi perolehan 400 modul penapis komersial.',
+    q61_dokumenSokongan61: [
+      'https://files.jotform.com/uploads/NanoCarbon_Customer_LOI_Pilot_Summary.pdf',
+    ],
+    q63_apakahTahap63: 'CRL 7: Pengujian lanjutan atau jualan percubaan pertama',
+    q65_kategoriPerbelanjaan: {
+      'Pembangunan Projek': ['380000', 'Peningkatan mesin penyalutan membran komersial', 'Sebut harga vendor diperoleh'],
+      'Pengkomersialan': ['220000', 'Pemasangan rintis di 3 kilang semikonduktor', 'Fokus Pulau Pinang & Kulim'],
+      'Pelesenan dan Pensijilan': ['140000', 'Pensijilan ISO 14001 & ujian kualiti air SIRIM', 'Fasa 1 2026'],
+      'Pembantu Penyelidik Siswazah (GRA)': ['30000', '1 GRA Kejuruteraan Kimia (12 bulan)', 'USM'],
+      'Pemecut Pengkomersialan Berstruktur (SCA)': ['15000', 'Program kesediaan eksport ke Singapura', ''],
+      'Perkhidmatan Inovasi (IS)': ['15000', 'Khidmat nasihat pemfailan paten PCT', 'MyIPO'],
+    },
+    q66_jumlahPembiayaan: '800000',
+    q68_terangkanTeknologi:
+      'Teknologi kartrij elektrodialisis membran grafena-oksida NanoCarbon menyingkirkan garam terlarut dan logam berat daripada air sisa semikonduktor dengan penjimatan tenaga 38%. Dana DP diperlukan untuk menaik taraf talian pengeluaran membran dan pensijilan SIRIM.',
+    q69_huraikanJurang:
+      'Jurang utama adalah kos peralatan penyalutan skala industri serta pensijilan pematuhan alam sekitar sebelum pembekalan kontrak berulang kepada kilang multinasional dapat dimulakan.',
+    q71_hakUntuk: ['Disahkan'],
+    q72_konflikKepentingan: ['Disahkan'],
+    q73_tuntutanPembiayaan: ['Disahkan'],
+    q74_usahaWajar: ['Disahkan'],
+    q75_pengisytiharanKetepatan: ['Disahkan'],
+    q77_persetujuanPdpa: ['Disahkan'],
+    q78_penandatanganYang: ['Disahkan'],
+    q80_tarikh: { day: '20', month: '11', year: '2026' },
+    q81_copSyarikat: [
+      'https://files.jotform.com/uploads/NanoCarbon_Cop_Syarikat_Kebenaran.pdf',
+    ],
     product_name: 'Graphene-Oxide Electrodialysis Water Desalination Cartridge',
-    description: 'Ultra-low energy capacitive deionization membrane cartridge for industrial zero-liquid discharge (ZLD) semiconductor wastewater treatment.',
-    attachment_pitch_deck: 'https://files.jotform.com/uploads/NanoCarbon_Pitch_Deck_2026.pdf',
-    attachment_ssm: 'https://files.jotform.com/uploads/SSM_Form_9_Cert.pdf',
   },
 };
 
 const FORM_2_DUE_DILIGENCE_PAYLOAD = {
   submissionID: '6019283948102941',
   formID: '24108849201902',
-  application_id: 'CRG-2026-0101', // Links back to primary application!
+  application_id: 'CRG-2026-0101',
   ip: '175.143.28.19',
   rawRequest: {
     application_id: 'CRG-2026-0101',
     form_title: 'Stage 2 Supplementary Due Diligence (Market Traction & Future Plans)',
-    market_traction_summary: 'Achieved RM 480,000 in early commercial membrane cartridges delivered across 3 semiconductor fabrication cleanrooms in Bayan Lepas, Penang. 100% pilot retention.',
-    future_plan_summary: '3-Year Commercial Expansion: Scaled production to 5,000 modular cartridges/quarter, regional sales channel in Singapore & Indonesia, target ARR RM 5.8M by 2028.',
-    attachment_market_traction: 'https://files.jotform.com/uploads/NanoCarbon_Audited_Traction_Report_2026.pdf',
+    market_traction_summary:
+      'Achieved RM 480,000 in early commercial membrane cartridges delivered across 3 semiconductor fabrication cleanrooms in Bayan Lepas, Penang. 100% pilot retention.',
+    future_plan_summary:
+      '3-Year Commercial Expansion: Scaled production to 5,000 modular cartridges/quarter, regional sales channel in Singapore & Indonesia, target ARR RM 5.8M by 2028.',
+    attachment_market_traction:
+      'https://files.jotform.com/uploads/NanoCarbon_Audited_Traction_Report_2026.pdf',
     attachment_market_traction_name: 'Audited_Market_Traction_Report_2026.pdf',
-    attachment_future_plans: 'https://files.jotform.com/uploads/3Year_Commercialization_Financial_Projections.xlsx',
+    attachment_future_plans:
+      'https://files.jotform.com/uploads/3Year_Commercialization_Financial_Projections.xlsx',
     attachment_future_plans_name: '3Year_Expansion_Financial_Model.xlsx',
-    attachment_loi: 'https://files.jotform.com/uploads/Customer_LOIs_Semiconductor_Fabs.pdf',
+    attachment_loi:
+      'https://files.jotform.com/uploads/Customer_LOIs_Semiconductor_Fabs.pdf',
     attachment_loi_name: 'Customer_Binding_LOIs_2026.pdf',
   },
 };
@@ -69,6 +136,7 @@ export const JotformHub: React.FC<JotformHubProps> = ({
   );
   const [testResult, setTestResult] = useState<GrantApplication | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [jsonError, setJsonError] = useState<string | null>(null);
 
   const webhookEndpointUrl = `${window.location.origin}/api/jotform-webhook`;
 
@@ -79,12 +147,13 @@ export const JotformHub: React.FC<JotformHubProps> = ({
   };
 
   const handleRunSimulator = () => {
+    setJsonError(null);
     try {
       const parsed = JSON.parse(payloadText);
       const app = onProcessWebhook(parsed);
       setTestResult(app);
     } catch (e: any) {
-      alert(`Invalid JSON format: ${e.message}`);
+      setJsonError(`Invalid JSON format: ${e.message}`);
     }
   };
 
@@ -93,15 +162,28 @@ export const JotformHub: React.FC<JotformHubProps> = ({
       {/* Header */}
       <div className="bg-white border border-slate-200 rounded-lg p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
         <div>
-          <span className="text-xs uppercase tracking-wider font-bold text-sky-700">Third-Party Intake Integration</span>
-          <h2 className="text-lg font-bold text-slate-900 mt-0.5">Jotform Webhook Integration Hub</h2>
+          <span className="text-xs uppercase tracking-wider font-bold text-sky-700">
+            Third-Party Intake Integration · Form ID {JOTFORM_FORM_1_ID}
+          </span>
+          <h2 className="text-lg font-bold text-slate-900 mt-0.5">
+            Jotform Webhook Integration Hub
+          </h2>
           <p className="text-xs text-slate-500 mt-1">
-            Connect your Jotform commercialization grant forms directly into this CRM backend. Incoming submissions are parsed and mapped to the central pipeline with zero latency.
+            Synchronized with live Form 1 (<strong>{JOTFORM_FORM_1_TITLE}</strong>) and Stage 2 Due Diligence linkage.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="text-xs font-mono bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg text-slate-700 max-w-sm truncate">
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={JOTFORM_FORM_1_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-3 py-1.5 text-xs font-semibold text-sky-800 bg-sky-50 border border-sky-200 rounded-lg hover:bg-sky-100 flex items-center gap-1.5"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            Open Live Form 1 ({JOTFORM_FORM_1_ID})
+          </a>
+          <div className="text-xs font-mono bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-lg text-slate-700 max-w-xs truncate">
             {webhookEndpointUrl}
           </div>
           <button
@@ -124,17 +206,17 @@ export const JotformHub: React.FC<JotformHubProps> = ({
             </span>
             <h3 className="font-bold text-sm">How Multiple Jotform Forms Link Together</h3>
           </div>
-          <span className="text-xs text-sky-200/80">Zero manual matching required</span>
+          <span className="text-xs text-sky-200/80">Form 1 ({JOTFORM_FORM_1_ID}) &rarr; Form 2 Auto-Merge</span>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs pt-1">
           <div className="p-3 bg-white/10 rounded-lg border border-white/10 space-y-1">
             <div className="font-bold text-sky-300 flex items-center gap-1.5">
               <span className="w-4 h-4 rounded-full bg-sky-400 text-slate-900 flex items-center justify-center text-[10px] font-bold">1</span>
-              Form 1: Intake
+              Form 1: Pra-Saringan
             </div>
             <p className="text-slate-300 text-[11px] leading-relaxed">
-              Applicant submits primary proposal. System issues permanent Reference ID (e.g., <code>CRG-2026-0101</code>).
+              Applicant submits Sections A–F on Jotform <code>{JOTFORM_FORM_1_ID}</code>. System issues Ref ID (e.g., <code>CRG-2026-0108</code>).
             </p>
           </div>
 
@@ -144,7 +226,7 @@ export const JotformHub: React.FC<JotformHubProps> = ({
               Reviewer Scoring
             </div>
             <p className="text-slate-300 text-[11px] leading-relaxed">
-              Independent reviewers score across 5 weighted dimensions. Passing score advances to Shortlist.
+              Independent reviewers score TRL/CRL, equity, budget & justification across 5 rubric criteria with comments.
             </p>
           </div>
 
@@ -176,11 +258,13 @@ export const JotformHub: React.FC<JotformHubProps> = ({
           <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-3 text-xs">
             <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
               <Webhook className="w-4 h-4 text-sky-600" />
-              How to Connect Multiple Forms
+              Webhook Configuration (Form {JOTFORM_FORM_1_ID})
             </h3>
 
             <ol className="list-decimal list-inside space-y-2 text-slate-600 leading-relaxed">
-              <li>In Form 1 & Form 2, add the Webhook URL: <code>{webhookEndpointUrl}</code>.</li>
+              <li>
+                In Jotform <strong>{JOTFORM_FORM_1_ID}</strong> &amp; Form 2, add Webhook URL: <code>{webhookEndpointUrl}</code>.
+              </li>
               <li>
                 In <strong>Form 2 (Due Diligence)</strong>, add a <strong>Hidden Field</strong> named <code>application_id</code>.
               </li>
@@ -191,48 +275,60 @@ export const JotformHub: React.FC<JotformHubProps> = ({
                 </code>
               </li>
               <li>
-                When submitted, the CRM recognizes <code>application_id</code> and links it directly to Form 1 without creating a duplicate!
+                When submitted, the CRM recognizes all Form 1 Sections A–F or links Form 2 directly to the existing Ref ID.
               </li>
             </ol>
           </div>
 
           <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-3 text-xs">
             <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-              Automatic Field Mapping Reference
+              Form 1 ({JOTFORM_FORM_1_ID}) &amp; Form 2 Field Mapping
             </h3>
 
-            <div className="border border-slate-200 rounded-md overflow-hidden">
+            <div className="border border-slate-200 rounded-md overflow-hidden max-h-80 overflow-y-auto">
               <table className="w-full text-left text-[11px]">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold sticky top-0">
                   <tr>
                     <th className="p-2">Jotform Field Key</th>
-                    <th className="p-2">Action / Destination</th>
+                    <th className="p-2">CRM Section &amp; Destination</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700 font-mono">
                   <tr>
+                    <td className="p-2 text-sky-700">q5_namaPermohon .. q19_industri</td>
+                    <td className="p-2 text-slate-900 font-sans">Sec A: Pemohon, SSM, Kategori, Negeri, Industri (35)</td>
+                  </tr>
+                  <tr>
+                    <td className="p-2 text-sky-700">q21_statusBumiputera, q22..q23</td>
+                    <td className="p-2 text-slate-900 font-sans">Sec A: Status Bumiputera &amp; Pemilik Sah IP</td>
+                  </tr>
+                  <tr>
+                    <td className="p-2 text-sky-700">q36_kategoriPemegang .. q45</td>
+                    <td className="p-2 text-slate-900 font-sans">Sec B: Pemilikan Saham Tempatan (&gt;51%) &amp; Korporat</td>
+                  </tr>
+                  <tr>
+                    <td className="p-2 text-sky-700">q48 .. q54_apakahTahap</td>
+                    <td className="p-2 text-slate-900 font-sans">Sec C: TRL 1–9, Demo Persekitaran &amp; Bukti (q53)</td>
+                  </tr>
+                  <tr>
+                    <td className="p-2 text-sky-700">q56 .. q63_apakahTahap63</td>
+                    <td className="p-2 text-slate-900 font-sans">Sec D: CRL 1–9, Pelanggan Sasaran &amp; Bukti (q61)</td>
+                  </tr>
+                  <tr>
+                    <td className="p-2 text-sky-700">q65..q69_huraikanJurang</td>
+                    <td className="p-2 text-slate-900 font-sans">Sec E: 6 Kategori Bajet DP (&le;RM1M) &amp; Justifikasi</td>
+                  </tr>
+                  <tr>
+                    <td className="p-2 text-sky-700">q71..q81_copSyarikat</td>
+                    <td className="p-2 text-slate-900 font-sans">Sec F: 7 Perakuan, Tarikh &amp; Cop Syarikat</td>
+                  </tr>
+                  <tr>
                     <td className="p-2 text-indigo-700 font-bold">application_id</td>
-                    <td className="p-2 text-indigo-900 font-semibold">Matches & Links to Existing Application</td>
+                    <td className="p-2 text-indigo-900 font-semibold font-sans">Form 2: Matches &amp; Links to Existing Application</td>
                   </tr>
                   <tr>
-                    <td className="p-2 text-sky-700">market_traction_summary</td>
-                    <td className="p-2 text-slate-900">Appends to Form 2 Traction Dossier</td>
-                  </tr>
-                  <tr>
-                    <td className="p-2 text-sky-700">future_plan_summary</td>
-                    <td className="p-2 text-slate-900">Appends to Form 2 3-Year Plan</td>
-                  </tr>
-                  <tr>
-                    <td className="p-2 text-sky-700">attachment_market_traction</td>
-                    <td className="p-2 text-slate-900">Appends to documents[] array</td>
-                  </tr>
-                  <tr>
-                    <td className="p-2 text-sky-700">attachment_future_plans</td>
-                    <td className="p-2 text-slate-900">Appends to documents[] array</td>
-                  </tr>
-                  <tr>
-                    <td className="p-2 text-slate-500 italic">any other new question</td>
-                    <td className="p-2 text-slate-600">Stored in form_data JSONB safely</td>
+                    <td className="p-2 text-slate-500 italic">any custom / new field</td>
+                    <td className="p-2 text-slate-600 font-sans">Stored safely in <code>form_data</code> JSONB</td>
                   </tr>
                 </tbody>
               </table>
@@ -245,7 +341,7 @@ export const JotformHub: React.FC<JotformHubProps> = ({
                 How Jotform Uploaded Files Are Stored
               </h4>
               <p className="text-sky-900 text-[11px] leading-relaxed">
-                Jotform delivers uploaded files as download URLs in the webhook payload. The platform saves these URLs to PostgreSQL (<code>documents JSONB</code> and <code>application_documents</code> table), allowing reviewers and analysts to click and view files directly in the CRM.
+                Uploads from <code>q53_dokumenSokongan</code> (TRL), <code>q61_dokumenSokongan61</code> (CRL), and <code>q81_copSyarikat</code> (Cop Syarikat) are automatically tagged by section and saved to <code>documents[]</code>.
               </p>
             </div>
           </div>
@@ -258,7 +354,9 @@ export const JotformHub: React.FC<JotformHubProps> = ({
               <Code className="w-4 h-4 text-emerald-600" />
               Interactive Multi-Form Webhook Simulator
             </h3>
-            <span className="text-[11px] text-slate-500 font-medium">Test Form 1 and Form 2</span>
+            <span className="text-[11px] text-slate-500 font-medium">
+              Uses live Jotform {JOTFORM_FORM_1_ID} keys
+            </span>
           </div>
 
           {/* Form Preset Selector */}
@@ -269,6 +367,7 @@ export const JotformHub: React.FC<JotformHubProps> = ({
                 setActiveFormPreset('form1');
                 setPayloadText(JSON.stringify(FORM_1_INTAKE_PAYLOAD, null, 2));
                 setTestResult(null);
+                setJsonError(null);
               }}
               className={`flex-1 py-1.5 px-3 rounded-md transition-all ${
                 activeFormPreset === 'form1'
@@ -276,7 +375,7 @@ export const JotformHub: React.FC<JotformHubProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Form 1: Initial Applicant Intake (New Dossier)
+              Form 1 ({JOTFORM_FORM_1_ID}): Intake Payload
             </button>
             <button
               type="button"
@@ -284,6 +383,7 @@ export const JotformHub: React.FC<JotformHubProps> = ({
                 setActiveFormPreset('form2');
                 setPayloadText(JSON.stringify(FORM_2_DUE_DILIGENCE_PAYLOAD, null, 2));
                 setTestResult(null);
+                setJsonError(null);
               }}
               className={`flex-1 py-1.5 px-3 rounded-md transition-all ${
                 activeFormPreset === 'form2'
@@ -297,31 +397,39 @@ export const JotformHub: React.FC<JotformHubProps> = ({
 
           <p className="text-xs text-slate-500 leading-relaxed">
             {activeFormPreset === 'form1'
-              ? 'Form 1 creates a new applicant dossier in the pipeline.'
-              : 'Form 2 contains the hidden application_id "CRG-2026-0101". Notice how the webhook automatically finds the existing record and appends market traction, future plans, and new files without duplicating!'}
+              ? `Uses the exact q5–q81 field keys from Jotform ${JOTFORM_FORM_1_ID} (Sections A–F, TRL/CRL 1–9, Shareholding Matrix, 6-Category DP Budget, Declarations).`
+              : 'Form 2 contains the hidden application_id "CRG-2026-0101". The webhook finds the existing record and appends market traction, future plans, and new files without duplicating!'}
           </p>
+
+          {jsonError && (
+            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{jsonError}</span>
+            </div>
+          )}
 
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-slate-700">Inbound HTTP POST Body (JSON):</span>
               <button
                 type="button"
-                onClick={() =>
+                onClick={() => {
                   setPayloadText(
                     JSON.stringify(
                       activeFormPreset === 'form1' ? FORM_1_INTAKE_PAYLOAD : FORM_2_DUE_DILIGENCE_PAYLOAD,
                       null,
                       2
                     )
-                  )
-                }
+                  );
+                  setJsonError(null);
+                }}
                 className="text-sky-700 hover:underline text-[11px]"
               >
                 Reset Payload
               </button>
             </div>
             <textarea
-              rows={13}
+              rows={14}
               value={payloadText}
               onChange={(e) => setPayloadText(e.target.value)}
               className="w-full text-xs font-mono p-3 border border-slate-200 rounded-lg bg-slate-900 text-emerald-400 focus:outline-none focus:ring-1 focus:ring-sky-500 leading-relaxed"
@@ -341,7 +449,7 @@ export const JotformHub: React.FC<JotformHubProps> = ({
               <Play className="w-3.5 h-3.5" />
               {activeFormPreset === 'form2'
                 ? 'Simulate Form 2 Submission & Link to CRG-2026-0101'
-                : 'Simulate Form 1 Inbound Webhook'}
+                : `Simulate Form 1 (${JOTFORM_FORM_1_ID}) Inbound Webhook`}
             </button>
           </div>
 
@@ -363,19 +471,19 @@ export const JotformHub: React.FC<JotformHubProps> = ({
                   />
                   {activeFormPreset === 'form2'
                     ? 'Form 2 Successfully Linked to Existing Application!'
-                    : 'Webhook Ingested & New Application Created!'}
+                    : 'Form 1 Webhook Ingested & New Dossier Created!'}
                 </span>
                 <span className="font-mono font-bold text-sky-800 bg-white border border-sky-200 px-2 py-0.5 rounded">
                   {testResult.id}
                 </span>
               </div>
-              <div className="grid grid-cols-2 gap-2 text-[11px] pt-1">
-                <div>Company: <strong>{testResult.company.name}</strong></div>
-                <div>Status: <strong className="capitalize">{testResult.status.replace(/_/g, ' ')}</strong></div>
-                <div>Attached Files: <strong>{testResult.documents?.length || 0} files total</strong></div>
-                <div>
-                  Stage 2 Submissions: <strong>{testResult.supplementarySubmissions?.length || 0} recorded</strong>
-                </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px] pt-1">
+                <div>Organization: <strong>{testResult.company.name}</strong></div>
+                <div>TRL / CRL: <strong>TRL {testResult.technology.trlLevel} / CRL {testResult.technology.crlValidation?.crlLevel || '-'}</strong></div>
+                <div>DP Requested: <strong>RM {testResult.market.fundingRequested.toLocaleString()}</strong></div>
+                <div>Industry: <strong>{testResult.company.industry || testResult.company.sector}</strong></div>
+                <div>Local Equity &gt;51%: <strong>{testResult.company.ownership?.majorityMalaysianOwned || 'Ya'}</strong></div>
+                <div>Attached Files: <strong>{testResult.documents?.length || 0} files</strong></div>
               </div>
               <div className="pt-2 flex justify-end">
                 <button

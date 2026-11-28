@@ -64,7 +64,7 @@ const CRITERIA_CONFIG = [
     label: '2. Technical Feasibility & TRL Validation',
     weight: 25,
     icon: Cpu,
-    description: 'Working prototype verification, TRL 6-9 stage evidence, patent/IP defensibility, and production readiness.',
+    description: 'Working prototype verification, TRL 1-9 & CRL 1-9 stage evidence, IP ownership, and operational demo readiness.',
     placeholder: 'Enter reviewer comment on technical feasibility, laboratory bench tests, SIRIM/CE standards, and IP moat...',
     presetTags: [
       'TRL verified via working laboratory bench prototype',
@@ -570,61 +570,139 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
 
           {activeTab === 'overview' && (
             <div className="space-y-5 text-xs text-slate-700">
-              <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 border border-slate-200 rounded-lg">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-4 border border-slate-200 rounded-lg">
                 <div>
-                  <span className="text-slate-500 block">Company Name:</span>
+                  <span className="text-slate-500 block">Organization &amp; Category:</span>
                   <span className="font-semibold text-slate-900">{application.company.name}</span>
+                  <span className="block text-[11px] text-sky-800">{application.company.organizationCategory || 'PKS'}</span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">SSM Registration:</span>
+                  <span className="text-slate-500 block">SSM / Reg &amp; Bumiputera:</span>
                   <span className="font-mono text-slate-900">{application.company.ssmNumber}</span>
+                  <span className="block text-[11px] text-slate-600">
+                    Bumiputera: <strong>{application.company.bumiputeraStatus || 'Tidak'}</strong>
+                  </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Location:</span>
-                  <span>{application.company.city}, {application.company.state}</span>
+                  <span className="text-slate-500 block">Industry &amp; State:</span>
+                  <span className="font-semibold text-slate-900">{application.company.industry || application.company.sector}</span>
+                  <span className="block text-[11px] text-slate-600">
+                    {application.company.registeredStateRaw || application.company.state}
+                  </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Annual Turnover:</span>
+                  <span className="text-slate-500 block">Local Equity (&gt;51% Malaysian):</span>
+                  <span className="font-semibold text-emerald-800">
+                    {application.company.ownership
+                      ? `${application.company.ownership.majorityMalaysianOwned} (${application.company.ownership.malaysianIndividualPct}% Ind. / ${application.company.ownership.corporateShareholderPct}% Corp.)`
+                      : 'Verified Local'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">IP Ownership:</span>
+                  <span className="font-semibold text-slate-900">
+                    {application.technology.hasIp || 'Ya'} ({application.technology.ipOwner || application.company.name})
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 block">Annual Turnover Tier:</span>
                   <span className="font-mono font-bold text-slate-900">
                     RM {application.company.annualTurnover.toLocaleString()} ({application.company.turnoverTier})
                   </span>
                 </div>
               </div>
 
-              <div>
-                <h4 className="font-bold text-slate-900 mb-1">Product / Technology Overview</h4>
-                <div className="p-3 border border-slate-200 rounded bg-white">
-                  <div className="font-semibold text-slate-900 mb-1">{application.technology.productName}</div>
-                  <p className="text-slate-600 mb-2 leading-relaxed">{application.technology.productDescription}</p>
-                  <div className="flex items-center gap-4 text-slate-500">
-                    <span>Readiness: <strong>TRL {application.technology.trlLevel}</strong></span>
-                    <span>IP Status: <strong>{application.technology.ipStatus}</strong></span>
-                    <span>Capacity: <strong>{application.technology.currentCapacity}</strong></span>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <h4 className="font-bold text-slate-900 mb-1">Section C: Technology Readiness (TRL {application.technology.trlLevel})</h4>
+                  <div className="p-3 border border-slate-200 rounded bg-white space-y-2 h-full">
+                    <div className="font-semibold text-slate-900">{application.technology.productName}</div>
+                    {application.technology.trlValidation?.trlStatement && (
+                      <div className="text-[11px] font-semibold text-sky-800">{application.technology.trlValidation.trlStatement}</div>
+                    )}
+                    <p className="text-slate-600 leading-relaxed">{application.technology.productDescription}</p>
+                    {application.technology.trlValidation && (
+                      <div className="pt-2 border-t border-slate-100 text-[11px] text-slate-600 space-y-1">
+                        <div>
+                          <strong>Operational Demo:</strong> {application.technology.trlValidation.demonstratedInOperationalEnv} ({application.technology.trlValidation.demoLocation})
+                        </div>
+                        <div>
+                          <strong>Witnesses:</strong> {application.technology.trlValidation.demoWitnesses}
+                        </div>
+                        <div>
+                          <strong>Outcome:</strong> {application.technology.trlValidation.demoOutcome}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <h4 className="font-bold text-slate-900 mb-1">
+                    Section D: Commercial Readiness (CRL {application.technology.crlValidation?.crlLevel ?? '-'})
+                  </h4>
+                  <div className="p-3 border border-slate-200 rounded bg-white space-y-2 h-full">
+                    {application.technology.crlValidation ? (
+                      <>
+                        <div className="text-[11px] font-semibold text-indigo-800">
+                          {application.technology.crlValidation.crlStatement}
+                        </div>
+                        <div className="text-[11px] text-slate-600 space-y-1">
+                          <div>
+                            <strong>Target Segment Identified:</strong> {application.technology.crlValidation.identifiedTargetSegment} ·{' '}
+                            <strong>Tested w/ Customers:</strong> {application.technology.crlValidation.testedWithCustomers}
+                          </div>
+                          <div>
+                            <strong>Prospects Engaged:</strong> {application.technology.crlValidation.customersEngagedCount} ·{' '}
+                            <strong>Activity:</strong> {application.technology.crlValidation.marketValidationActivity}
+                          </div>
+                          <div className="pt-1 text-slate-700">
+                            <strong>Validation Outcome:</strong> {application.technology.crlValidation.marketValidationOutcome}
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <p className="text-slate-600">Target Market: {application.market.targetMarket}</p>
+                    )}
                   </div>
                 </div>
               </div>
 
               <div>
-                <h4 className="font-bold text-slate-900 mb-1">Commercialization & Fund Utilization</h4>
-                <div className="p-3 border border-slate-200 rounded bg-white space-y-2">
+                <h4 className="font-bold text-slate-900 mb-1">Section E: DP Budget Allocation &amp; Funding Justification (Max RM 1,000,000)</h4>
+                <div className="p-3 border border-slate-200 rounded bg-white space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-500">Requested Funding:</span>
+                    <span className="text-slate-500">Total DP Funding Requested:</span>
                     <span className="font-mono font-bold text-sky-700 text-sm">
                       RM {application.market.fundingRequested.toLocaleString()}
                     </span>
                   </div>
-                  <div className="text-slate-600">
-                    Target Market: {application.market.targetMarket}
-                  </div>
-                  <div className="space-y-1 pt-1 border-t border-slate-100">
-                    <span className="font-semibold text-slate-700 block">Milestone Utilization:</span>
+                  <div className="space-y-1.5 pt-1 border-t border-slate-100">
+                    <span className="font-semibold text-slate-700 block">6-Category DP Breakdown:</span>
                     {application.market.utilizationBreakdown.map((item, idx) => (
-                      <div key={idx} className="flex justify-between text-slate-600">
-                        <span>{item.category} ({item.percentage}%)</span>
-                        <span className="font-mono tabular-nums">RM {item.amount.toLocaleString()}</span>
+                      <div key={idx} className="flex flex-wrap justify-between gap-2 text-slate-600 border-b border-slate-50 pb-1">
+                        <div>
+                          <span className="font-medium text-slate-800">{item.category}</span> ({item.percentage}%)
+                          {item.plannedActivities && (
+                            <span className="block text-[10px] text-slate-400">{item.plannedActivities}</span>
+                          )}
+                        </div>
+                        <span className="font-mono tabular-nums font-semibold">RM {item.amount.toLocaleString()}</span>
                       </div>
                     ))}
                   </div>
+                  {application.market.justification && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-100 text-[11px]">
+                      <div className="bg-slate-50 p-2 rounded border border-slate-100">
+                        <span className="font-bold text-slate-700 block mb-0.5">Tech &amp; DP Rationale (q68):</span>
+                        <p className="text-slate-600">{application.market.justification.techAndReasonDP}</p>
+                      </div>
+                      <div className="bg-slate-50 p-2 rounded border border-slate-100">
+                        <span className="font-bold text-slate-700 block mb-0.5">Commercialization Gap (q69):</span>
+                        <p className="text-slate-600">{application.market.justification.commercializationGap}</p>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -635,7 +713,10 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
                     <div key={doc.id} className="flex items-center justify-between p-2 border border-slate-200 rounded bg-white">
                       <div className="flex items-center gap-2">
                         <FileText className="w-4 h-4 text-sky-600" />
-                        <span className="font-medium text-slate-800">{doc.name}</span>
+                        <div>
+                          <span className="font-medium text-slate-800 block">{doc.name}</span>
+                          {doc.section && <span className="text-[10px] text-slate-400">{doc.section}</span>}
+                        </div>
                       </div>
                       <span className="text-slate-500 font-mono text-[11px]">{doc.size}</span>
                     </div>

@@ -5,6 +5,10 @@ import {
   RubricCriteriaScores,
   DocumentAttachment,
   SupplementarySubmission,
+  TRLLevel,
+  CRLLevel,
+  OrganizationCategory,
+  FundBreakdownItem,
 } from '../types/grant';
 import {
   INITIAL_APPLICATIONS,
@@ -12,6 +16,13 @@ import {
   MOCK_REVIEWERS,
   MOCK_ANALYSTS,
 } from '../data/mockData';
+import {
+  normalizeMalaysianState,
+  mapIndustryToMacroSector,
+  TRL_LEVEL_OPTIONS,
+  CRL_LEVEL_OPTIONS,
+  DP_BUDGET_CATEGORIES,
+} from '../constants/form1Config';
 import { calculateWeightedScore, calculateCompositeScore } from './rubricMath';
 
 const STORAGE_KEYS = {
@@ -38,9 +49,36 @@ export class GrantStore {
             needsSave = true;
           }
         }
-        // Ensure criterionRemarks exist on existing reviewer scores
+        // Ensure criterionRemarks & Form 1 263282989040060 fields exist on existing localStorage records
         parsed.forEach((app) => {
           const initApp = INITIAL_APPLICATIONS.find((i) => i.id === app.id);
+          if (initApp) {
+            if (!app.company.ownership && initApp.company.ownership) {
+              app.company.organizationCategory = initApp.company.organizationCategory;
+              app.company.incorporationDate = initApp.company.incorporationDate;
+              app.company.registeredStateRaw = initApp.company.registeredStateRaw;
+              app.company.industry = initApp.company.industry;
+              app.company.bumiputeraStatus = initApp.company.bumiputeraStatus;
+              app.company.ownership = initApp.company.ownership;
+              needsSave = true;
+            }
+            if (!app.technology.trlValidation && initApp.technology.trlValidation) {
+              app.technology.hasIp = initApp.technology.hasIp;
+              app.technology.ipOwner = initApp.technology.ipOwner;
+              app.technology.trlValidation = initApp.technology.trlValidation;
+              app.technology.crlValidation = initApp.technology.crlValidation;
+              needsSave = true;
+            }
+            if (!app.market.justification && initApp.market.justification) {
+              app.market.utilizationBreakdown = initApp.market.utilizationBreakdown;
+              app.market.justification = initApp.market.justification;
+              needsSave = true;
+            }
+            if (!app.declarations && initApp.declarations) {
+              app.declarations = initApp.declarations;
+              needsSave = true;
+            }
+          }
           if (app.reviewer1Score && (!app.reviewer1Score.criterionRemarks || Object.keys(app.reviewer1Score.criterionRemarks).length === 0)) {
             if (initApp?.reviewer1Score?.criterionRemarks) {
               app.reviewer1Score.criterionRemarks = { ...initApp.reviewer1Score.criterionRemarks };
@@ -403,23 +441,304 @@ export class GrantStore {
       }
     }
 
-    // 2. Otherwise: Form 1 New Intake Application
-    const companyName = rawAnswers.company_name || rawAnswers.companyName || rawAnswers.q3_companyName || 'Jotform Applicant Enterprise';
-    const ssm = rawAnswers.ssm_number || rawAnswers.ssmNumber || '202401099231 (1509281-U)';
-    const turnover = Number(rawAnswers.annual_turnover || rawAnswers.turnover || 850000);
-    const fundingRequested = Number(rawAnswers.funding_requested || rawAnswers.grant_amount || 600000);
-    const applicantName = rawAnswers.applicant_name || rawAnswers.fullName || 'Azizul Bin Rahim';
-    const email = rawAnswers.email || 'azizul@enterprise-demo.my';
-    const phone = rawAnswers.phone || '+60 12-984 2190';
-    const productName = rawAnswers.product_name || rawAnswers.innovationTitle || 'Smart AgroHydro Modular System';
-    const sector = rawAnswers.sector || 'AgriTech & Food Security';
-    const state = rawAnswers.state || 'Selangor';
-    const trl = Number(rawAnswers.trl || 7) as 6 | 7 | 8 | 9;
+    // 2. Otherwise: Form 1 New Intake Application (Jotform 263282989040060 + legacy fallback)
+    const parseJotformDate = (val: any, fallback: string): string => {
+      if (!val) return fallback;
+      if (typeof val === 'string') return val;
+      if (typeof val === 'object') {
+        const y = String(val.year || '2026').padStart(4, '0');
+        const m = String(val.month || '01').padStart(2, '0');
+        const d = String(val.day || '01').padStart(2, '0');
+        return `${y}-${m}-${d}`;
+      }
+      return fallback;
+    };
 
+    const parseNumber = (val: any, fallback = 0): number => {
+      if (val === undefined || val === null || val === '') return fallback;
+      const cleaned = String(val).replace(/[^0-9.-]/g, '');
+      const num = parseFloat(cleaned);
+      return Number.isFinite(num) ? num : fallback;
+    };
+
+    const extractLevel = (val: any, min: number, max: number, fallback: number): number => {
+      if (typeof val === 'number' && val >= min && val <= max) return val;
+      if (typeof val === 'string') {
+        const match = val.match(/\b([1-9])\b/);
+        if (match) {
+          const n = parseInt(match[1], 10);
+          if (n >= min && n <= max) return n;
+        }
+      }
+      return fallback;
+    };
+
+    const extractUploadDocs = (
+      val: any,
+      section: DocumentAttachment['section'],
+      defaultPrefix: string
+    ): DocumentAttachment[] => {
+      if (!val) return [];
+      const urls = Array.isArray(val) ? val : [val];
+      return urls
+        .filter((u) => typeof u === 'string' && u.trim().length > 0)
+        .map((url, idx) => {
+          const rawName = decodeURIComponent(url.split('/').pop() || `${defaultPrefix}_${idx + 1}.pdf`);
+          return {
+            id: `jf-doc-${Date.now()}-${Math.floor(Math.random() * 10000)}-${idx}`,
+            name: rawName,
+            type: rawName.toLowerCase().endsWith('.xlsx')
+              ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+              : 'application/pdf',
+            size: 'Uploaded via Jotform',
+            section,
+            url,
+            uploadedAt: new Date().toISOString().split('T')[0],
+          };
+        });
+    };
+
+    // Section A: Pemohon & Organisasi
+    const applicantName =
+      rawAnswers.q5_namaPermohon ||
+      rawAnswers.applicant_name ||
+      rawAnswers.fullName ||
+      'Azizul Bin Rahim';
+    const companyName =
+      rawAnswers.q9_namaOrganisasi ||
+      rawAnswers.company_name ||
+      rawAnswers.companyName ||
+      rawAnswers.q3_companyName ||
+      'Jotform Applicant Enterprise';
+    const designation = rawAnswers.q10_jawatan || rawAnswers.designation || 'Managing Director & Lead Innovator';
+    const email = rawAnswers.q11_alamatEmel || rawAnswers.email || 'azizul@enterprise-demo.my';
+    const phone = rawAnswers.q12_nomborTelefon || rawAnswers.phone || '+60 12-984 2190';
+    const organizationCategory = (rawAnswers.q13_kategoriOrganisasi ||
+      rawAnswers.organization_category ||
+      'Syarikat Pemula (Startup)') as OrganizationCategory;
+    const ssm =
+      rawAnswers.q14_nomborPendaftaran ||
+      rawAnswers.ssm_number ||
+      rawAnswers.ssmNumber ||
+      '202401099231 (1509281-U)';
+    const incorporationDate = parseJotformDate(rawAnswers.q15_tarikhPenubuhan, '2022-05-15');
+    const incorporationYear = parseInt(incorporationDate.slice(0, 4), 10) || 2022;
+    const address =
+      rawAnswers.q16_alamatBerdaftar ||
+      rawAnswers.address ||
+      'Level 5, Menara Innovation, Jalan Tun Razak, 50400 Kuala Lumpur';
+    const registeredStateRaw = rawAnswers.q17_alamatNegeri || rawAnswers.state || 'Selangor';
+    const state = normalizeMalaysianState(registeredStateRaw);
+    const website = rawAnswers.q18_lamanSesawang || rawAnswers.website || '';
+    const industry = rawAnswers.q19_industri || rawAnswers.industry || 'Pertanian';
+    const sector = rawAnswers.sector || mapIndustryToMacroSector(industry);
+    const bumiputeraStatus: 'Ya' | 'Tidak' =
+      rawAnswers.q21_statusBumiputera === 'Tidak' ? 'Tidak' : 'Ya';
+    const hasIp: 'Ya' | 'Tidak' = rawAnswers.q22_adakahAnda === 'Tidak' ? 'Tidak' : 'Ya';
+    const ipOwner = rawAnswers.q23_siapakahPemilik || rawAnswers.ip_owner || companyName;
+
+    // Section B: Entiti Tempatan - Pemilikan Saham
+    const shareMatrix = rawAnswers.q36_kategoriPemegang || {};
+    const getShareRowVal = (rowIdx: number, rowLabel: string): number => {
+      if (Array.isArray(shareMatrix)) {
+        return parseNumber(shareMatrix[rowIdx]?.[0] ?? shareMatrix[rowIdx], 0);
+      }
+      if (shareMatrix && typeof shareMatrix === 'object') {
+        const byLabel = shareMatrix[rowLabel];
+        if (byLabel !== undefined) {
+          return parseNumber(Array.isArray(byLabel) ? byLabel[0] : Object.values(byLabel)[0], 0);
+        }
+        const byIndex = shareMatrix[String(rowIdx)];
+        if (byIndex !== undefined) {
+          return parseNumber(Array.isArray(byIndex) ? byIndex[0] : Object.values(byIndex)[0], 0);
+        }
+      }
+      return 0;
+    };
+
+    const malaysianIndividualPct = getShareRowVal(0, 'Pemegang saham individu warganegara Malaysia') || 80;
+    const foreignIndividualPct = getShareRowVal(1, 'Pemegang saham individu warga asing');
+    const corporateShareholderPct = getShareRowVal(2, 'Pemegang saham korporat') || 20;
+    const totalShareholdingPct = parseNumber(
+      rawAnswers.q38_jumlah38,
+      malaysianIndividualPct + foreignIndividualPct + corporateShareholderPct
+    );
+    const corpShareName = rawAnswers.q40_namaPemegang || '';
+    const corpShareCountry = rawAnswers.q41_negaraPemerbadanan || 'Malaysia';
+    const corpShareReg = rawAnswers.q42_nomborPendaftaran42 || '';
+    const corpSharePct = parseNumber(rawAnswers.q43_peratusanPegangan, corporateShareholderPct);
+    const corpHasControl: 'Ya' | 'Tidak' = rawAnswers.q44_adakahPemegang === 'Ya' ? 'Ya' : 'Tidak';
+    const majorityMalaysianOwned: 'Ya' | 'Tidak' =
+      rawAnswers.q45_adakahSyarikat === 'Tidak' ? 'Tidak' : 'Ya';
+
+    // Section C: Kesediaan Teknologi (TRL)
+    const demonstratedInOperationalEnv: 'Ya' | 'Tidak' =
+      rawAnswers.q48_adakahPrototaip === 'Tidak' ? 'Tidak' : 'Ya';
+    const demoLocation = rawAnswers.q49_diManakah || 'Persekitaran operasi';
+    const demoDate = parseJotformDate(rawAnswers.q50_bilakahDemonstrasi, new Date().toISOString().split('T')[0]);
+    const demoWitnesses = rawAnswers.q51_siapakahYang || 'Pelanggan';
+    const demoOutcome =
+      rawAnswers.q52_apakahYang ||
+      rawAnswers.description ||
+      'Demonstrasi prototaip dijalankan bersama rakan industri dan disahkan berfungsi dalam persekitaran operasi.';
+    const trl = extractLevel(rawAnswers.q54_apakahTahap || rawAnswers.trl, 1, 9, 7) as TRLLevel;
+    const trlMeta = TRL_LEVEL_OPTIONS.find((t) => t.level === trl);
+    const trlStatement =
+      typeof rawAnswers.q54_apakahTahap === 'string' && rawAnswers.q54_apakahTahap.includes('TRL')
+        ? rawAnswers.q54_apakahTahap
+        : trlMeta?.fullJotformValue || `TRL ${trl}`;
+
+    // Section D: Kesediaan Komersial (CRL)
+    const identifiedTargetSegment: 'Ya' | 'Tidak' =
+      rawAnswers.q56_adakahAnda56 === 'Tidak' ? 'Tidak' : 'Ya';
+    const testedWithCustomers: 'Ya' | 'Tidak' =
+      rawAnswers.q57_adakahPenyelesaian === 'Tidak' ? 'Tidak' : 'Ya';
+    const customersEngagedCount = parseNumber(rawAnswers.q58_bilanganBakal, 5);
+    const marketValidationActivity = rawAnswers.q59_apakahAktiviti || 'Projek rintis';
+    const marketValidationOutcome =
+      rawAnswers.q60_apakahHasil ||
+      'Pengesahan keperluan pasaran diperoleh daripada bakal pelanggan dan ujian rintis awal.';
+    const crl = extractLevel(rawAnswers.q63_apakahTahap63 || rawAnswers.crl, 1, 9, 6) as CRLLevel;
+    const crlMeta = CRL_LEVEL_OPTIONS.find((c) => c.level === crl);
+    const crlStatement =
+      typeof rawAnswers.q63_apakahTahap63 === 'string' && rawAnswers.q63_apakahTahap63.includes('CRL')
+        ? rawAnswers.q63_apakahTahap63
+        : crlMeta?.fullJotformValue || `CRL ${crl}`;
+
+    // Section E: Anggaran Peruntukan Pembiayaan & Justifikasi
+    const budgetMatrix = rawAnswers.q65_kategoriPerbelanjaan || {};
+    const parsedBudgetRows: FundBreakdownItem[] = [];
+    DP_BUDGET_CATEGORIES.forEach((catName, idx) => {
+      let rowVal: any = null;
+      if (Array.isArray(budgetMatrix)) {
+        rowVal = budgetMatrix[idx];
+      } else if (budgetMatrix && typeof budgetMatrix === 'object') {
+        rowVal = budgetMatrix[catName] || budgetMatrix[String(idx)];
+      }
+      if (rowVal) {
+        const cols = Array.isArray(rowVal) ? rowVal : Object.values(rowVal);
+        const amt = parseNumber(cols[0], 0);
+        const planned = String(cols[1] || '').trim();
+        const notes = String(cols[2] || '').trim();
+        if (amt > 0 || planned || notes) {
+          parsedBudgetRows.push({
+            category: catName,
+            amount: amt,
+            percentage: 0,
+            plannedActivities: planned,
+            notes,
+          });
+        }
+      }
+    });
+
+    const sumFromMatrix = parsedBudgetRows.reduce((s, r) => s + r.amount, 0);
+    const fundingRequested = parseNumber(
+      rawAnswers.q66_jumlahPembiayaan || rawAnswers.funding_requested || rawAnswers.grant_amount,
+      sumFromMatrix > 0 ? sumFromMatrix : 650000
+    );
+
+    const finalBreakdown: FundBreakdownItem[] =
+      parsedBudgetRows.length > 0
+        ? parsedBudgetRows.map((item) => ({
+            ...item,
+            percentage: fundingRequested > 0 ? Math.round((item.amount / fundingRequested) * 100) : 0,
+          }))
+        : [
+            {
+              category: 'Pembangunan Projek',
+              amount: Math.round(fundingRequested * 0.45),
+              percentage: 45,
+              plannedActivities: 'Penambahbaikan prototaip & peralatan pengkomersialan',
+            },
+            {
+              category: 'Pengkomersialan',
+              amount: Math.round(fundingRequested * 0.30),
+              percentage: 30,
+              plannedActivities: 'Ujian rintis komersial & kemasukan pasaran',
+            },
+            {
+              category: 'Pelesenan dan Pensijilan',
+              amount: Math.round(fundingRequested * 0.25),
+              percentage: 25,
+              plannedActivities: 'Pematuhan standard & pensijilan SIRIM / pengawal selia',
+            },
+          ];
+
+    const techAndReasonDP =
+      rawAnswers.q68_terangkanTeknologi ||
+      rawAnswers.description ||
+      'Teknologi dibangunkan bagi keperluan industri tempatan dan memerlukan Dana Pengkomersialan (DP) untuk peningkatan kapasiti pengeluaran serta pensijilan komersial.';
+    const commercializationGap =
+      rawAnswers.q69_huraikanJurang ||
+      'Jurang pengkomersialan merangkumi kos pensijilan standard industri serta pelesenan sebelum produk dapat dipasarkan secara meluas.';
+
+    // Section F: Perakuan & Upload Files
+    const declarationDate = parseJotformDate(
+      rawAnswers.q80_tarikh,
+      new Date().toISOString().split('T')[0]
+    );
+    const declarations = {
+      rightToSubmitTech: Boolean(rawAnswers.q71_hakUntuk ?? true),
+      conflictOfInterest: Boolean(rawAnswers.q72_konflikKepentingan ?? true),
+      noDoubleFunding: Boolean(rawAnswers.q73_tuntutanPembiayaan ?? true),
+      dueDiligenceConsent: Boolean(rawAnswers.q74_usahaWajar ?? true),
+      accuracyDeclaration: Boolean(rawAnswers.q75_pengisytiharanKetepatan ?? true),
+      pdpaConsent: Boolean(rawAnswers.q77_persetujuanPdpa ?? true),
+      authorizedSignatory: Boolean(rawAnswers.q78_penandatanganYang ?? true),
+      declarationDate,
+    };
+
+    const uploadedDocs: DocumentAttachment[] = [
+      ...extractUploadDocs(rawAnswers.q53_dokumenSokongan, 'TRL (Section C)', 'TRL_Bukti_Sokongan'),
+      ...extractUploadDocs(rawAnswers.q61_dokumenSokongan61, 'CRL (Section D)', 'CRL_Bukti_Pasaran'),
+      ...extractUploadDocs(rawAnswers.q81_copSyarikat, 'Company Stamp (Section F)', 'Cop_Syarikat_Kebenaran'),
+      ...extractUploadDocs(rawAnswers.attachment_pitch_deck, 'General', 'Jotform_PitchDeck'),
+      ...extractUploadDocs(rawAnswers.attachment_ssm, 'General', 'Jotform_SSM'),
+    ];
+
+    if (uploadedDocs.length === 0) {
+      uploadedDocs.push(
+        {
+          id: `jf-doc-${Date.now()}`,
+          name: 'Dokumen_Sokongan_TRL_Form1.pdf',
+          type: 'application/pdf',
+          size: '3.1 MB',
+          section: 'TRL (Section C)',
+          url: 'https://files.jotform.com/uploads/TRL_Supporting_Report.pdf',
+          uploadedAt: new Date().toISOString().split('T')[0],
+        },
+        {
+          id: `jf-doc-crl-${Date.now() + 1}`,
+          name: 'Dokumen_Pengesahan_Pasaran_CRL.pdf',
+          type: 'application/pdf',
+          size: '2.2 MB',
+          section: 'CRL (Section D)',
+          url: 'https://files.jotform.com/uploads/CRL_Customer_Validation.pdf',
+          uploadedAt: new Date().toISOString().split('T')[0],
+        },
+        {
+          id: `jf-doc-stamp-${Date.now() + 2}`,
+          name: 'Cop_Syarikat_Pengesahan_Rasmi.pdf',
+          type: 'application/pdf',
+          size: '0.8 MB',
+          section: 'Company Stamp (Section F)',
+          url: 'https://files.jotform.com/uploads/Company_Stamp_Auth.pdf',
+          uploadedAt: new Date().toISOString().split('T')[0],
+        }
+      );
+    }
+
+    const turnover = parseNumber(rawAnswers.annual_turnover || rawAnswers.turnover, 850000);
     let tier: any = '< RM500K';
     if (turnover >= 5000000) tier = '> RM5M';
     else if (turnover >= 2000000) tier = 'RM2M - RM5M';
     else if (turnover >= 500000) tier = 'RM500K - RM2M';
+
+    const productName =
+      rawAnswers.product_name ||
+      rawAnswers.innovationTitle ||
+      `${companyName} — ${industry} Innovation`;
 
     return this.createApplication({
       submissionSource: 'jotform_webhook',
@@ -428,69 +747,92 @@ export class GrantStore {
       company: {
         name: companyName,
         ssmNumber: ssm,
-        incorporationYear: 2022,
-        state: state as any,
-        city: 'Kuala Lumpur',
+        incorporationYear,
+        incorporationDate,
+        organizationCategory,
+        state,
+        registeredStateRaw,
+        city: rawAnswers.city || state,
         annualTurnover: turnover,
         turnoverTier: tier,
         paidUpCapital: Math.round(turnover * 0.25),
-        employeeCount: 12,
+        employeeCount: parseNumber(rawAnswers.employee_count, 10),
         sector: sector as any,
-        address: 'Level 5, Menara Innovation, Jalan Tun Razak, 50400 Kuala Lumpur',
+        industry,
+        website,
+        address,
+        bumiputeraStatus,
+        ownership: {
+          malaysianIndividualPct,
+          foreignIndividualPct,
+          corporateShareholderPct,
+          totalShareholdingPct,
+          majorityMalaysianOwned,
+          corporateShareholder: corpShareName
+            ? {
+                name: corpShareName,
+                countryOfIncorporation: corpShareCountry,
+                registrationNo: corpShareReg,
+                equityPercent: corpSharePct,
+                hasControlOverApplicant: corpHasControl,
+              }
+            : undefined,
+        },
       },
       applicant: {
         fullName: applicantName,
-        designation: 'Managing Director & Lead Innovator',
+        designation,
         email,
         phone,
-        identificationNo: '840715-14-5231',
+        identificationNo: rawAnswers.identification_no || 'Verified via Jotform',
       },
       technology: {
         productName,
-        tagline: 'High-density commercial scale innovation synced from Jotform',
+        tagline: `${organizationCategory} · ${industry}`,
         trlLevel: trl,
-        productDescription: rawAnswers.description || 'Synced via Jotform external applicant submission form with file attachments and technical specifications.',
-        ipStatus: 'Patent Pending',
-        productionReadiness: 'Pilot testing conducted with prospective industrial clients.',
-        currentCapacity: 'Ready for scale-up assembly',
-        targetMilestones: [
-          'Pilot scale-up validation',
-          'Commercial safety testing',
-          'First commercial procurement contract execution'
-        ],
+        productDescription: techAndReasonDP,
+        hasIp,
+        ipOwner,
+        ipStatus: hasIp === 'Ya' ? 'Patent Pending' : 'None',
+        productionReadiness: demoOutcome,
+        currentCapacity: `Demonstrated at ${demoLocation} (${demoDate})`,
+        targetMilestones: finalBreakdown
+          .filter((b) => b.plannedActivities)
+          .map((b) => `${b.category}: ${b.plannedActivities}`),
+        trlValidation: {
+          demonstratedInOperationalEnv,
+          demoLocation,
+          demoDate,
+          demoWitnesses,
+          demoOutcome,
+          trlStatement,
+        },
+        crlValidation: {
+          crlLevel: crl,
+          crlStatement,
+          identifiedTargetSegment,
+          testedWithCustomers,
+          customersEngagedCount,
+          marketValidationActivity,
+          marketValidationOutcome,
+        },
       },
       market: {
-        targetMarket: 'B2B Commercial Enterprises and Government Agencies',
-        targetCustomerProfile: 'Industrial operators and facility procurement heads',
-        tamSamSom: 'TAM: RM 800M | SAM: RM 200M | SOM: RM 25M',
+        targetMarket: marketValidationActivity,
+        targetCustomerProfile: `${customersEngagedCount} bakal pelanggan terlibat (${marketValidationActivity})`,
+        tamSamSom: `CRL ${crl} · Disahkan bersama ${customersEngagedCount} pelanggan sasaran`,
         fundingRequested,
-        utilizationBreakdown: [
-          { category: 'Tooling & Machinery', amount: Math.round(fundingRequested * 0.45), percentage: 45 },
-          { category: 'Testing & Certification', amount: Math.round(fundingRequested * 0.25), percentage: 25 },
-          { category: 'Commercial Pilot Deployment', amount: Math.round(fundingRequested * 0.30), percentage: 30 },
-        ],
-        revenueModel: 'Direct sales + maintenance service contract',
+        utilizationBreakdown: finalBreakdown,
+        justification: {
+          techAndReasonDP,
+          commercializationGap,
+        },
+        revenueModel: commercializationGap,
         exportPotential: true,
         exportTargetCountries: ['Singapore', 'Indonesia'],
       },
-      documents: [
-        {
-          id: `jf-doc-${Date.now()}`,
-          name: rawAnswers.attachment_pitch_deck ? 'Jotform_Submitted_PitchDeck.pdf' : 'Executive_Pitch_Deck_2026.pdf',
-          type: 'application/pdf',
-          size: '3.4 MB',
-          url: rawAnswers.attachment_pitch_deck || 'https://files.jotform.com/uploads/NanoCarbon_Pitch_Deck_2026.pdf',
-          uploadedAt: new Date().toISOString().split('T')[0],
-        },
-        {
-          id: `jf-doc-ssm-${Date.now() + 1}`,
-          name: rawAnswers.attachment_ssm ? 'Jotform_SSM_Registration_Cert.pdf' : 'SSM_Form_9_Registration.pdf',
-          type: 'application/pdf',
-          size: '1.2 MB',
-          url: rawAnswers.attachment_ssm || 'https://files.jotform.com/uploads/SSM_Form_9_Cert.pdf',
-          uploadedAt: new Date().toISOString().split('T')[0],
-        },
-      ],
+      declarations,
+      documents: uploadedDocs,
       formData: rawAnswers,
     });
   }

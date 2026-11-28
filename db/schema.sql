@@ -17,6 +17,11 @@ CREATE TABLE IF NOT EXISTS companies (
     paid_up_capital NUMERIC(15, 2) NOT NULL,
     employee_count INTEGER NOT NULL,
     sector VARCHAR(100) NOT NULL,
+    industry VARCHAR(150),
+    organization_category VARCHAR(150),
+    incorporation_date VARCHAR(30),
+    bumiputera_status VARCHAR(20),
+    ownership_data JSONB DEFAULT '{}'::jsonb,
     website VARCHAR(255),
     address TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
@@ -37,19 +42,27 @@ CREATE TABLE IF NOT EXISTS applications (
     applicant_phone VARCHAR(50),
     identification_no VARCHAR(50),
     
-    -- Technology & Product (Flexible for draft / unconfirmed questions)
+    -- Technology, TRL (1-9), CRL (1-9) & IP
     product_name VARCHAR(255) NOT NULL,
     tagline TEXT,
     trl_level INTEGER DEFAULT 6,
+    crl_level INTEGER DEFAULT 5,
     product_description TEXT,
+    has_ip BOOLEAN DEFAULT TRUE,
+    ip_owner VARCHAR(255),
     ip_status VARCHAR(50) DEFAULT 'None',
     production_readiness TEXT,
     current_capacity VARCHAR(255),
+    trl_validation JSONB DEFAULT '{}'::jsonb,
+    crl_validation JSONB DEFAULT '{}'::jsonb,
     
-    -- Market & Funding
+    -- Market & Funding (DP max RM 1,000,000)
     target_market TEXT,
     tam_sam_som TEXT,
     funding_requested NUMERIC(15, 2) DEFAULT 0,
+    budget_allocation JSONB DEFAULT '[]'::jsonb,
+    funding_justification JSONB DEFAULT '{}'::jsonb,
+    declarations JSONB DEFAULT '{}'::jsonb,
     revenue_model TEXT,
     export_potential BOOLEAN DEFAULT FALSE,
     
@@ -60,6 +73,7 @@ CREATE TABLE IF NOT EXISTS applications (
     baseline_passed BOOLEAN DEFAULT FALSE,
     assigned_analyst_id VARCHAR(50),
     assigned_analyst_name VARCHAR(255),
+    analyst_notes TEXT,
 
     -- Dynamic Form Answers & Future Question Changes (Jotform / Dynamic Fields)
     -- Stores ANY new, unconfirmed, or modified questions as JSON key-value pairs without breaking the database
@@ -71,6 +85,9 @@ CREATE TABLE IF NOT EXISTS applications (
 
     -- Uploaded Documents & Attachments (Jotform / Supabase Storage)
     documents JSONB DEFAULT '[]'::jsonb,
+
+    -- Final Committee Award Decision & Memo
+    committee_decision JSONB DEFAULT NULL,
     
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
@@ -88,8 +105,8 @@ CREATE TABLE IF NOT EXISTS reviews (
     score_market_potential INTEGER CHECK (score_market_potential BETWEEN 1 AND 10) NOT NULL, -- Weight 25%
     score_tech_feasibility INTEGER CHECK (score_tech_feasibility BETWEEN 1 AND 10) NOT NULL, -- Weight 25%
     score_team_capability INTEGER CHECK (score_team_capability BETWEEN 1 AND 10) NOT NULL,   -- Weight 20%
-    score_financial_soundness INTEGER CHECK (score_financial_soundness BETWEEN 1 AND 10) NOT NULL, -- Weight 20%
-    score_ecosystem_impact INTEGER CHECK (score_ecosystem_impact BETWEEN 1 AND 10) NOT NULL,       -- Weight 10%
+    score_financial_soundness INTEGER CHECK (score_financial_soundness BETWEEN 1 AND 10) NOT NULL, -- Weight 15%
+    score_ecosystem_impact INTEGER CHECK (score_ecosystem_impact BETWEEN 1 AND 10) NOT NULL,       -- Weight 15%
     
     total_weighted_score NUMERIC(5, 2) NOT NULL, -- 0.00 to 100.00%
     recommendation VARCHAR(50) NOT NULL, -- 'recommend_shortlist' | 'needs_revision' | 'reject'
@@ -190,3 +207,39 @@ BEGIN
         CREATE POLICY "Allow all access to application_documents" ON application_documents FOR ALL USING (true) WITH CHECK (true);
     END IF;
 END $$;
+
+-- ==============================================================================
+-- 8. Non-Destructive Migration Sync (Run anytime to bring existing Supabase up-to-date)
+-- ==============================================================================
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS industry VARCHAR(150);
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS organization_category VARCHAR(150);
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS incorporation_date VARCHAR(30);
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS bumiputera_status VARCHAR(20);
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS ownership_data JSONB DEFAULT '{}'::jsonb;
+
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS crl_level INTEGER DEFAULT 5;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS has_ip BOOLEAN DEFAULT TRUE;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS ip_owner VARCHAR(255);
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS trl_validation JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS crl_validation JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS budget_allocation JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS funding_justification JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS declarations JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS form_data JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS supplementary_submissions JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS documents JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS committee_decision JSONB DEFAULT NULL;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS assigned_reviewer_1_id VARCHAR(50);
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS assigned_reviewer_2_id VARCHAR(50);
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS composite_score NUMERIC(5, 2);
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS baseline_passed BOOLEAN DEFAULT FALSE;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS assigned_analyst_id VARCHAR(50);
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS assigned_analyst_name VARCHAR(255);
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS analyst_notes TEXT;
+
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS remarks_market_potential TEXT;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS remarks_tech_feasibility TEXT;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS remarks_team_capability TEXT;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS remarks_financial_soundness TEXT;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS remarks_ecosystem_impact TEXT;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS general_remarks TEXT;

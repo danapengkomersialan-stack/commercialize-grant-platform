@@ -41,7 +41,16 @@ import {
   FileCode,
   MessageSquare,
   Quote,
+  Users,
+  ClipboardCheck,
+  AlertTriangle,
 } from 'lucide-react';
+import {
+  FORM1_DECLARATION_ITEMS,
+  JOTFORM_FORM_1_ID,
+  JOTFORM_FORM_1_URL,
+  MAX_DP_FUNDING_RM,
+} from '../../constants/form1Config';
 
 interface GrantCRMProps {
   applications: GrantApplication[];
@@ -276,12 +285,17 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                           </span>
                           <span className="text-[10px] text-slate-500 font-medium">
                             {app.company.state} · TRL {app.technology.trlLevel}
+                            {app.technology.crlValidation?.crlLevel ? ` · CRL ${app.technology.crlValidation.crlLevel}` : ''}
                           </span>
                         </div>
 
                         <div>
                           <div className="font-bold text-slate-900 truncate">{app.company.name}</div>
                           <div className="text-[11px] text-slate-500 truncate mt-0.5">{app.technology.productName}</div>
+                          <div className="text-[10px] text-slate-400 truncate mt-0.5">
+                            {app.company.organizationCategory || app.company.sector}
+                            {app.company.industry ? ` · ${app.company.industry}` : ''}
+                          </div>
                         </div>
 
                         <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
@@ -357,10 +371,10 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                 <tr>
                   <th className="p-3">Ref ID</th>
                   <th className="p-3">Company & Innovation</th>
-                  <th className="p-3">Sector</th>
-                  <th className="p-3">Turnover Tier</th>
-                  <th className="p-3">TRL</th>
-                  <th className="p-3 text-right">Requested</th>
+                  <th className="p-3">Sector / Industry</th>
+                  <th className="p-3">Org Category</th>
+                  <th className="p-3">TRL / CRL</th>
+                  <th className="p-3 text-right">Requested (Max RM1M)</th>
                   <th className="p-3 text-center">Composite Score</th>
                   <th className="p-3">Status</th>
                   <th className="p-3 text-right">Actions</th>
@@ -387,9 +401,17 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                       <div className="font-bold text-slate-900">{app.company.name}</div>
                       <div className="text-[11px] text-slate-500 truncate max-w-xs">{app.technology.productName}</div>
                     </td>
-                    <td className="p-3 text-slate-600">{app.company.sector}</td>
-                    <td className="p-3 font-mono text-[11px]">{app.company.turnoverTier}</td>
-                    <td className="p-3 font-semibold">TRL {app.technology.trlLevel}</td>
+                    <td className="p-3 text-slate-600">
+                      <div className="font-medium text-slate-800">{app.company.industry || app.company.sector}</div>
+                      <div className="text-[10px] text-slate-400">{app.company.sector}</div>
+                    </td>
+                    <td className="p-3 text-[11px] text-slate-700">
+                      <div>{app.company.organizationCategory || app.company.turnoverTier}</div>
+                      <div className="text-[10px] text-slate-400">{app.company.turnoverTier}</div>
+                    </td>
+                    <td className="p-3 font-semibold font-mono text-[11px]">
+                      TRL {app.technology.trlLevel} / CRL {app.technology.crlValidation?.crlLevel ?? '-'}
+                    </td>
                     <td className="p-3 text-right font-mono font-bold">
                       RM {app.market.fundingRequested.toLocaleString()}
                     </td>
@@ -483,14 +505,21 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
 
               <div>
                 <h2 className="text-xl font-bold text-slate-900">{selectedAppForDetail.company.name}</h2>
-                <p className="text-xs text-slate-600 mt-0.5">
+                <p className="text-xs text-slate-600 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
                   <span className="font-semibold text-slate-800">{selectedAppForDetail.technology.productName}</span>
-                  <span className="mx-2 text-slate-300">|</span>
-                  <span className="font-semibold text-sky-700">TRL {selectedAppForDetail.technology.trlLevel}</span>
-                  <span className="mx-2 text-slate-300">|</span>
-                  <span>{selectedAppForDetail.company.sector}</span>
-                  <span className="mx-2 text-slate-300">|</span>
-                  <span>{selectedAppForDetail.company.city}, {selectedAppForDetail.company.state}</span>
+                  <span className="text-slate-300">|</span>
+                  <span className="font-semibold text-sky-700">
+                    TRL {selectedAppForDetail.technology.trlLevel}
+                    {selectedAppForDetail.technology.crlValidation?.crlLevel
+                      ? ` · CRL ${selectedAppForDetail.technology.crlValidation.crlLevel}`
+                      : ''}
+                  </span>
+                  <span className="text-slate-300">|</span>
+                  <span>{selectedAppForDetail.company.organizationCategory || selectedAppForDetail.company.sector}</span>
+                  <span className="text-slate-300">|</span>
+                  <span>{selectedAppForDetail.company.industry || selectedAppForDetail.company.sector}</span>
+                  <span className="text-slate-300">|</span>
+                  <span>{selectedAppForDetail.company.registeredStateRaw || selectedAppForDetail.company.state}</span>
                 </p>
               </div>
 
@@ -668,11 +697,27 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                         </button>
                       </div>
                       <div className="space-y-1 text-slate-600">
-                        <div><strong>SSM:</strong> <span className="font-mono">{selectedAppForDetail.company.ssmNumber}</span></div>
-                        <div><strong>Applicant:</strong> {selectedAppForDetail.applicant.fullName} ({selectedAppForDetail.applicant.designation})</div>
-                        <div><strong>Turnover:</strong> <span className="font-mono font-semibold text-slate-900">RM {selectedAppForDetail.company.annualTurnover.toLocaleString()}</span> ({selectedAppForDetail.company.turnoverTier})</div>
-                        <div><strong>Grant Requested:</strong> <span className="font-mono font-bold text-sky-900">RM {selectedAppForDetail.market.fundingRequested.toLocaleString()}</span></div>
-                        <div><strong>TRL & IP:</strong> TRL {selectedAppForDetail.technology.trlLevel} · {selectedAppForDetail.technology.ipStatus}</div>
+                        <div><strong>Org Category:</strong> {selectedAppForDetail.company.organizationCategory || 'PKS / Startup'}</div>
+                        <div><strong>SSM / Reg No:</strong> <span className="font-mono">{selectedAppForDetail.company.ssmNumber}</span></div>
+                        <div><strong>Industry:</strong> {selectedAppForDetail.company.industry || selectedAppForDetail.company.sector}</div>
+                        <div>
+                          <strong>Local Equity (&gt;51%):</strong>{' '}
+                          <span className={`font-bold ${selectedAppForDetail.company.ownership?.majorityMalaysianOwned === 'Ya' ? 'text-emerald-700' : 'text-amber-700'}`}>
+                            {selectedAppForDetail.company.ownership
+                              ? `${selectedAppForDetail.company.ownership.majorityMalaysianOwned} (${selectedAppForDetail.company.ownership.malaysianIndividualPct}% MY)`
+                              : 'Verified Local'}
+                          </span>
+                        </div>
+                        <div>
+                          <strong>Grant Requested:</strong>{' '}
+                          <span className="font-mono font-bold text-sky-900">
+                            RM {selectedAppForDetail.market.fundingRequested.toLocaleString()}
+                          </span>
+                          <span className="text-[10px] text-slate-400"> (Max RM 1M)</span>
+                        </div>
+                        <div>
+                          <strong>TRL / CRL &amp; IP:</strong> TRL {selectedAppForDetail.technology.trlLevel} · CRL {selectedAppForDetail.technology.crlValidation?.crlLevel ?? '-'} · {selectedAppForDetail.technology.hasIp === 'Ya' ? `IP (${selectedAppForDetail.technology.ipOwner || selectedAppForDetail.technology.ipStatus})` : selectedAppForDetail.technology.ipStatus}
+                        </div>
                         <div><strong>Intake Files:</strong> {selectedAppForDetail.documents?.length || 0} files attached</div>
                       </div>
                     </div>
@@ -757,253 +802,445 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
               )}
 
               {/* TAB 2: DETAILED FORM 1 INTAKE INFORMATION */}
+              {/* TAB 2: DETAILED FORM 1 INTAKE INFORMATION (JOTFORM 263282989040060 SECTIONS A-F) */}
               {dossierTab === 'form1' && (
-                <div className="space-y-6">
-                  <div className="p-3 bg-sky-50 border border-sky-200 rounded-lg flex items-center justify-between">
+                <div className="space-y-5">
+                  {/* Form 1 Header Banner */}
+                  <div className="p-3.5 bg-sky-50 border border-sky-200 rounded-xl flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <span className="font-bold text-sky-900 block text-xs">Form 1: Primary Grant Application Intake</span>
-                      <span className="text-[11px] text-sky-700">
-                        Submitted via {selectedAppForDetail.submissionSource === 'jotform_webhook' ? 'Jotform Webhook Integration' : 'Direct Portal Submission'} • Ref ID: <strong>{selectedAppForDetail.id}</strong>
+                      <span className="font-bold text-sky-950 block text-xs">
+                        Form 1: BORANG PRA-SARINGAN DANA PENGKORMERSIALAN (Jotform ID: {JOTFORM_FORM_1_ID})
+                      </span>
+                      <span className="text-[11px] text-sky-800">
+                        Submitted via {selectedAppForDetail.submissionSource === 'jotform_webhook' ? 'Jotform Webhook Integration' : 'Applicant Portal Wizard'} • Ref ID: <strong>{selectedAppForDetail.id}</strong>
                       </span>
                     </div>
-                    {selectedAppForDetail.jotformSubmissionId && (
-                      <span className="font-mono text-[11px] bg-white text-sky-800 px-2 py-1 rounded border border-sky-200">
-                        Jotform ID: {selectedAppForDetail.jotformSubmissionId}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-2">
+                      {selectedAppForDetail.jotformSubmissionId && (
+                        <span className="font-mono text-[11px] bg-white text-sky-800 px-2.5 py-1 rounded border border-sky-200">
+                          Jotform Sub: {selectedAppForDetail.jotformSubmissionId}
+                        </span>
+                      )}
+                      <a
+                        href={JOTFORM_FORM_1_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-2.5 py-1 text-[11px] font-bold bg-white text-sky-700 border border-sky-300 rounded hover:bg-sky-100 flex items-center gap-1"
+                      >
+                        <ExternalLink className="w-3 h-3" /> Live Jotform
+                      </a>
+                    </div>
                   </div>
 
-                  {/* 1. Company Profile */}
-                  <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                  {/* SECTION A: Maklumat Pemohon & Organisasi */}
+                  <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
                     <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5 border-b border-slate-100 pb-2">
                       <Building2 className="w-4 h-4 text-sky-600" />
-                      1. Enterprise & Corporate Profile
+                      A. Maklumat Pemohon &amp; Organisasi (Applicant &amp; Organization Profile)
                     </h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      <div>
-                        <span className="text-slate-500 block text-[10px]">Company Name</span>
-                        <span className="font-bold text-slate-900">{selectedAppForDetail.company.name}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block text-[10px]">SSM Registration Number</span>
-                        <span className="font-mono font-bold text-slate-800">{selectedAppForDetail.company.ssmNumber}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block text-[10px]">Incorporation Year</span>
-                        <span className="font-semibold text-slate-800">{selectedAppForDetail.company.incorporationYear}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block text-[10px]">Industry Sector</span>
-                        <span className="font-semibold text-slate-800">{selectedAppForDetail.company.sector}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block text-[10px]">Location</span>
-                        <span className="font-semibold text-slate-800">{selectedAppForDetail.company.city}, {selectedAppForDetail.company.state}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block text-[10px]">Registered Address</span>
-                        <span className="text-slate-700 truncate block">{selectedAppForDetail.company.address || 'Registered HQ'}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block text-[10px]">Annual Turnover</span>
-                        <span className="font-mono font-bold text-slate-900">RM {selectedAppForDetail.company.annualTurnover.toLocaleString()}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block text-[10px]">Turnover Tier</span>
-                        <span className="font-semibold text-slate-800">{selectedAppForDetail.company.turnoverTier}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block text-[10px]">Paid-Up Capital & Employees</span>
-                        <span className="font-semibold text-slate-800">RM {selectedAppForDetail.company.paidUpCapital.toLocaleString()} ({selectedAppForDetail.company.employeeCount} Employees)</span>
-                      </div>
-                    </div>
-                  </div>
 
-                  {/* 2. Applicant & Contact Info */}
-                  <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-                    <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5 border-b border-slate-100 pb-2">
-                      <User className="w-4 h-4 text-sky-600" />
-                      2. Primary Applicant & Management Contact
-                    </h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-slate-50/70 p-3 rounded-lg border border-slate-100">
                       <div>
-                        <span className="text-slate-500 block text-[10px]">Full Name</span>
+                        <span className="text-slate-500 block text-[10px]">Nama Pemohon (q5)</span>
                         <span className="font-bold text-slate-900">{selectedAppForDetail.applicant.fullName}</span>
                       </div>
                       <div>
-                        <span className="text-slate-500 block text-[10px]">Designation</span>
+                        <span className="text-slate-500 block text-[10px]">Jawatan (q10)</span>
                         <span className="font-semibold text-slate-800">{selectedAppForDetail.applicant.designation}</span>
                       </div>
                       <div>
-                        <span className="text-slate-500 block text-[10px]">Email Address</span>
+                        <span className="text-slate-500 block text-[10px]">Alamat Emel (q11)</span>
                         <span className="font-mono text-sky-700">{selectedAppForDetail.applicant.email}</span>
                       </div>
                       <div>
-                        <span className="text-slate-500 block text-[10px]">Direct Mobile</span>
+                        <span className="text-slate-500 block text-[10px]">Nombor Telefon (q12)</span>
                         <span className="font-mono text-slate-800">{selectedAppForDetail.applicant.phone}</span>
                       </div>
-                      <div>
-                        <span className="text-slate-500 block text-[10px]">MyKad / Identification No.</span>
-                        <span className="font-mono text-slate-800">{selectedAppForDetail.applicant.identificationNo || 'Verified'}</span>
-                      </div>
-                      {selectedAppForDetail.applicant.secondaryContactName && (
-                        <div>
-                          <span className="text-slate-500 block text-[10px]">Secondary Contact</span>
-                          <span className="text-slate-800">{selectedAppForDetail.applicant.secondaryContactName} ({selectedAppForDetail.applicant.secondaryContactPhone})</span>
-                        </div>
-                      )}
                     </div>
-                  </div>
 
-                  {/* 3. Technology & TRL */}
-                  <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-                    <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5 border-b border-slate-100 pb-2">
-                      <Cpu className="w-4 h-4 text-sky-600" />
-                      3. Technology Readiness Level (TRL) & Innovation Description
-                    </h3>
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <span className="text-slate-500 block text-[10px]">Product / Innovation Name</span>
-                          <span className="font-bold text-sm text-slate-900">{selectedAppForDetail.technology.productName}</span>
-                          <span className="block text-slate-500 italic mt-0.5">{selectedAppForDetail.technology.tagline}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="px-3 py-1 bg-sky-100 text-sky-900 font-bold rounded-lg border border-sky-300 font-mono">
-                            TRL {selectedAppForDetail.technology.trlLevel}
-                          </span>
-                          <span className="px-3 py-1 bg-slate-100 text-slate-800 font-semibold rounded-lg border border-slate-300">
-                            IP: {selectedAppForDetail.technology.ipStatus}
-                          </span>
-                        </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">Kategori Organisasi (q13)</span>
+                        <span className="font-bold text-sky-900">{selectedAppForDetail.company.organizationCategory || 'PKS'}</span>
                       </div>
-
-                      <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-                        <span className="text-[10px] font-bold text-slate-500 block mb-1 uppercase tracking-wider">
-                          Full Product Technical Specification:
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">Nama Syarikat / Institusi (q14)</span>
+                        <span className="font-bold text-slate-900">{selectedAppForDetail.company.name}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">Tarikh Penubuhan &amp; SSM (q15)</span>
+                        <span className="font-mono font-semibold text-slate-800">
+                          {selectedAppForDetail.company.incorporationDate || selectedAppForDetail.company.incorporationYear} · {selectedAppForDetail.company.ssmNumber}
                         </span>
-                        <p className="text-slate-800 leading-relaxed">{selectedAppForDetail.technology.productDescription}</p>
                       </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-                          <span className="text-[10px] font-bold text-slate-500 block mb-1">Production Readiness Status:</span>
-                          <p className="text-slate-800">{selectedAppForDetail.technology.productionReadiness}</p>
-                        </div>
-                        <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
-                          <span className="text-[10px] font-bold text-slate-500 block mb-1">Current Monthly Manufacturing Capacity:</span>
-                          <p className="text-slate-800">{selectedAppForDetail.technology.currentCapacity}</p>
-                        </div>
-                      </div>
-
-                      {selectedAppForDetail.technology.targetMilestones && (
-                        <div>
-                          <span className="font-bold text-slate-800 block mb-1 text-[11px]">Key Commercialization Milestones (Form 1 Roadmap):</span>
-                          <ul className="list-disc list-inside space-y-1 text-slate-700 pl-1">
-                            {selectedAppForDetail.technology.targetMilestones.map((m, idx) => (
-                              <li key={idx}>{m}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* 4. Commercial Market, Capex & Funding */}
-                  <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-                    <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5 border-b border-slate-100 pb-2">
-                      <DollarSign className="w-4 h-4 text-emerald-600" />
-                      4. Commercial Market Sizing & Capex Budget Breakdown
-                    </h3>
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div>
-                          <span className="text-slate-500 block text-[10px]">Total Funding Requested</span>
-                          <span className="font-mono font-bold text-base text-emerald-700">
-                            RM {selectedAppForDetail.market.fundingRequested.toLocaleString()}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-slate-500 block text-[10px]">Market Sizing (TAM / SAM / SOM)</span>
-                          <span className="font-medium text-slate-800">{selectedAppForDetail.market.tamSamSom || 'Regional ASEAN focus'}</span>
-                        </div>
-                        <div>
-                          <span className="text-slate-500 block text-[10px]">Export Potential</span>
-                          <span className="font-medium text-slate-800">
-                            {selectedAppForDetail.market.exportPotential ? `Yes - ${selectedAppForDetail.market.exportTargetCountries?.join(', ')}` : 'Domestic Malaysia only'}
-                          </span>
-                        </div>
-                      </div>
-
                       <div>
-                        <span className="text-slate-500 block text-[10px] mb-0.5">Commercial Revenue Model</span>
-                        <p className="text-slate-800 bg-slate-50 p-2.5 rounded border border-slate-200">
-                          {selectedAppForDetail.market.revenueModel}
-                        </p>
+                        <span className="text-slate-500 block text-[10px]">Industri (q19) &amp; Sektor</span>
+                        <span className="font-semibold text-slate-800">{selectedAppForDetail.company.industry || selectedAppForDetail.company.sector}</span>
+                        <span className="block text-[10px] text-slate-400">Macro: {selectedAppForDetail.company.sector}</span>
                       </div>
-
-                      {selectedAppForDetail.market.utilizationBreakdown && (
-                        <div>
-                          <span className="font-bold text-slate-800 block mb-1 text-[11px]">Grant Budget Capex / Opex Allocation:</span>
-                          <div className="border border-slate-200 rounded-lg overflow-hidden">
-                            <table className="w-full text-[11px] text-left">
-                              <thead className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600">
-                                <tr>
-                                  <th className="p-2">Expenditure Category</th>
-                                  <th className="p-2 text-right">Allocated Amount</th>
-                                  <th className="p-2 text-right">% of Total</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-slate-100">
-                                {selectedAppForDetail.market.utilizationBreakdown.map((item, idx) => (
-                                  <tr key={idx}>
-                                    <td className="p-2 font-medium">{item.category}</td>
-                                    <td className="p-2 text-right font-mono font-bold">RM {item.amount.toLocaleString()}</td>
-                                    <td className="p-2 text-right font-mono text-slate-600">{item.percentage}%</td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      )}
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">Negeri Berdaftar (q17)</span>
+                        <span className="font-semibold text-slate-800">{selectedAppForDetail.company.registeredStateRaw || selectedAppForDetail.company.state}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">Laman Sesawang (q18)</span>
+                        <span className="text-sky-700 truncate block">{selectedAppForDetail.company.website || '-'}</span>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <span className="text-slate-500 block text-[10px]">Alamat Berdaftar (q16)</span>
+                        <span className="text-slate-800">{selectedAppForDetail.company.address || 'Registered HQ'}</span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">Status Bumiputera (q21)</span>
+                        <span className={`inline-block font-bold px-2 py-0.5 rounded border text-[11px] ${
+                          selectedAppForDetail.company.bumiputeraStatus === 'Ya'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                            : 'bg-slate-100 text-slate-700 border-slate-200'
+                        }`}>
+                          {selectedAppForDetail.company.bumiputeraStatus || 'Tidak'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">Mempunyai Harta Intelek / IP? (q22)</span>
+                        <span className="font-semibold text-slate-800">
+                          {selectedAppForDetail.technology.hasIp || (selectedAppForDetail.technology.ipStatus !== 'None' ? 'Ya' : 'Tidak')} ({selectedAppForDetail.technology.ipStatus})
+                        </span>
+                      </div>
+                      <div className="sm:col-span-2">
+                        <span className="text-slate-500 block text-[10px]">Pemilik IP (q23)</span>
+                        <span className="font-semibold text-slate-800">
+                          {selectedAppForDetail.technology.ipOwner || selectedAppForDetail.company.name}
+                        </span>
+                      </div>
                     </div>
                   </div>
 
-                  {/* 5. Form 1 Uploaded Files */}
+                  {/* SECTION B: Entiti Tempatan – Pemilikan Saham */}
                   <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-                    <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5 border-b border-slate-100 pb-2">
-                      <Paperclip className="w-4 h-4 text-slate-600" />
-                      5. Form 1 Attached Uploads ({selectedAppForDetail.documents?.length || 0})
-                    </h3>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {selectedAppForDetail.documents && selectedAppForDetail.documents.length > 0 ? (
-                        selectedAppForDetail.documents.map((doc) => (
-                          <div key={doc.id} className="p-2.5 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-between">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <FileText className="w-4 h-4 text-rose-500 shrink-0" />
-                              <div className="truncate">
-                                <span className="font-semibold text-slate-900 truncate block text-[11px]">{doc.name}</span>
-                                <span className="text-[10px] text-slate-500">{doc.size} • {doc.uploadedAt}</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                      <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5">
+                        <Users className="w-4 h-4 text-sky-600" />
+                        B. Entiti Tempatan – Pemilikan Saham (Shareholding &amp; Local Equity)
+                      </h3>
+                      <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                        selectedAppForDetail.company.ownership?.majorityMalaysianOwned === 'Ya'
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                          : 'bg-amber-50 text-amber-800 border-amber-300'
+                      }`}>
+                        Melebihi 51% Pegangan Warganegara Malaysia (q46): {selectedAppForDetail.company.ownership?.majorityMalaysianOwned || 'Ya'}
+                      </span>
+                    </div>
+
+                    {selectedAppForDetail.company.ownership ? (
+                      <div className="space-y-3">
+                        <div className="border border-slate-200 rounded-lg overflow-hidden">
+                          <table className="w-full text-[11px] text-left">
+                            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                              <tr>
+                                <th className="p-2">Kategori Pemegang Saham (q36)</th>
+                                <th className="p-2 text-right">Peratus Pegangan (%)</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              <tr>
+                                <td className="p-2">Individu Warganegara Malaysia</td>
+                                <td className="p-2 text-right font-mono font-bold text-emerald-800">
+                                  {selectedAppForDetail.company.ownership.malaysianIndividualPct}%
+                                </td>
+                              </tr>
+                              <tr>
+                                <td className="p-2">Individu Bukan Warganegara (Asing)</td>
+                                <td className="p-2 text-right font-mono">
+                                  {selectedAppForDetail.company.ownership.foreignIndividualPct}%
+                                </td>
+                              </tr>
+                              <tr>
+                                <td className="p-2">Pemegang Saham Korporat / Syarikat</td>
+                                <td className="p-2 text-right font-mono">
+                                  {selectedAppForDetail.company.ownership.corporateShareholderPct}%
+                                </td>
+                              </tr>
+                              <tr className="bg-slate-50 font-bold">
+                                <td className="p-2">Jumlah Keseluruhan (Total Equity)</td>
+                                <td className="p-2 text-right font-mono text-sky-900">
+                                  {selectedAppForDetail.company.ownership.totalShareholdingPct}%
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {selectedAppForDetail.company.ownership.corporateShareholder &&
+                          selectedAppForDetail.company.ownership.corporateShareholder.name && (
+                            <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 grid grid-cols-1 sm:grid-cols-5 gap-2 text-[11px]">
+                              <div className="sm:col-span-2">
+                                <span className="text-slate-500 block text-[10px]">Nama Pemegang Saham Korporat (q41)</span>
+                                <span className="font-bold text-slate-900">
+                                  {selectedAppForDetail.company.ownership.corporateShareholder.name}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-slate-500 block text-[10px]">Negara Pemerbadanan (q42)</span>
+                                <span className="font-semibold text-slate-800">
+                                  {selectedAppForDetail.company.ownership.corporateShareholder.countryOfIncorporation}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-slate-500 block text-[10px]">No. Pendaftaran &amp; % (q43/q44)</span>
+                                <span className="font-mono text-slate-800">
+                                  {selectedAppForDetail.company.ownership.corporateShareholder.registrationNo} ({selectedAppForDetail.company.ownership.corporateShareholder.equityPercent}%)
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-slate-500 block text-[10px]">Kawalan Ke Atas Pemohon? (q45)</span>
+                                <span className="font-bold text-slate-900">
+                                  {selectedAppForDetail.company.ownership.corporateShareholder.hasControlOverApplicant}
+                                </span>
                               </div>
                             </div>
-                            {doc.url ? (
-                              <a
-                                href={doc.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="px-2.5 py-1 text-[11px] font-bold text-sky-700 bg-white border border-sky-200 rounded hover:bg-sky-50 flex items-center gap-1 ml-2 shrink-0"
-                              >
-                                <ExternalLink className="w-3 h-3" /> View
-                              </a>
-                            ) : (
-                              <span className="text-[10px] text-slate-400 italic">Archived</span>
-                            )}
-                          </div>
-                        ))
-                      ) : (
-                        <p className="text-slate-400 italic text-[11px]">No initial documents uploaded.</p>
+                          )}
+                      </div>
+                    ) : (
+                      <p className="text-slate-500 italic text-[11px]">No shareholding breakdown recorded.</p>
+                    )}
+                  </div>
+
+                  {/* SECTION C: Kesediaan Teknologi (TRL 1-9) */}
+                  <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                      <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5">
+                        <Cpu className="w-4 h-4 text-sky-600" />
+                        C. Kesediaan Teknologi (TRL 1–9) &amp; Bukti Demonstrasi
+                      </h3>
+                      <span className="px-2.5 py-0.5 bg-sky-100 text-sky-900 font-bold rounded-md border border-sky-300 font-mono text-[11px]">
+                        TRL {selectedAppForDetail.technology.trlLevel}
+                      </span>
+                    </div>
+
+                    <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-1">
+                      <div className="font-bold text-slate-900 text-sm">{selectedAppForDetail.technology.productName}</div>
+                      {selectedAppForDetail.technology.trlValidation?.trlStatement && (
+                        <div className="text-[11px] font-semibold text-sky-800">
+                          {selectedAppForDetail.technology.trlValidation.trlStatement}
+                        </div>
                       )}
+                      <p className="text-slate-700 leading-relaxed pt-1">{selectedAppForDetail.technology.productDescription}</p>
+                    </div>
+
+                    {selectedAppForDetail.technology.trlValidation && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
+                        <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                          <span className="text-slate-500 block text-[10px]">Didemonstrasi dalam persekitaran operasi sebenar? (q48)</span>
+                          <span className="font-bold text-slate-900">{selectedAppForDetail.technology.trlValidation.demonstratedInOperationalEnv}</span>
+                        </div>
+                        <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                          <span className="text-slate-500 block text-[10px]">Lokasi &amp; Tarikh Demonstrasi (q49, q50)</span>
+                          <span className="font-semibold text-slate-800">
+                            {selectedAppForDetail.technology.trlValidation.demoLocation} · {selectedAppForDetail.technology.trlValidation.demoDate || '-'}
+                          </span>
+                        </div>
+                        <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                          <span className="text-slate-500 block text-[10px]">Pihak Menyaksikan Demonstrasi (q51)</span>
+                          <span className="font-semibold text-slate-800">{selectedAppForDetail.technology.trlValidation.demoWitnesses}</span>
+                        </div>
+                        <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                          <span className="text-slate-500 block text-[10px]">Hasil Demonstrasi (q52)</span>
+                          <span className="text-slate-800">{selectedAppForDetail.technology.trlValidation.demoOutcome}</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* SECTION D: Kesediaan Komersial (CRL 1-9) */}
+                  <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                      <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5">
+                        <TrendingUp className="w-4 h-4 text-indigo-600" />
+                        D. Kesediaan Komersial (CRL 1–9) &amp; Pengesahan Pasaran
+                      </h3>
+                      <span className="px-2.5 py-0.5 bg-indigo-100 text-indigo-900 font-bold rounded-md border border-indigo-300 font-mono text-[11px]">
+                        CRL {selectedAppForDetail.technology.crlValidation?.crlLevel ?? '-'}
+                      </span>
+                    </div>
+
+                    {selectedAppForDetail.technology.crlValidation ? (
+                      <div className="space-y-3 text-[11px]">
+                        {selectedAppForDetail.technology.crlValidation.crlStatement && (
+                          <div className="p-2.5 bg-indigo-50/60 border border-indigo-200 rounded-lg font-semibold text-indigo-950">
+                            {selectedAppForDetail.technology.crlValidation.crlStatement}
+                          </div>
+                        )}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                            <span className="text-slate-500 block text-[10px]">Kenal Pasti Segmen Pelanggan? (q56)</span>
+                            <span className="font-bold text-slate-900">{selectedAppForDetail.technology.crlValidation.identifiedTargetSegment}</span>
+                          </div>
+                          <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                            <span className="text-slate-500 block text-[10px]">Diuji Bersama Pelanggan? (q57)</span>
+                            <span className="font-bold text-slate-900">{selectedAppForDetail.technology.crlValidation.testedWithCustomers}</span>
+                          </div>
+                          <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                            <span className="text-slate-500 block text-[10px]">Bilangan Bakal Pelanggan Dilibatkan (q58)</span>
+                            <span className="font-mono font-bold text-slate-900">{selectedAppForDetail.technology.crlValidation.customersEngagedCount}</span>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                            <span className="text-slate-500 block text-[10px]">Aktiviti Pengesahan Pasaran (q59)</span>
+                            <span className="font-semibold text-slate-800">{selectedAppForDetail.technology.crlValidation.marketValidationActivity}</span>
+                          </div>
+                          <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                            <span className="text-slate-500 block text-[10px]">Hasil Pengesahan Pasaran (q60)</span>
+                            <span className="text-slate-800">{selectedAppForDetail.technology.crlValidation.marketValidationOutcome}</span>
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="text-slate-500 italic text-[11px]">Target Market: {selectedAppForDetail.market.targetMarket}</p>
+                    )}
+                  </div>
+
+                  {/* SECTION E: Anggaran Peruntukan & Justifikasi Pembiayaan DP */}
+                  <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                      <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5">
+                        <DollarSign className="w-4 h-4 text-emerald-600" />
+                        E. Anggaran Peruntukan &amp; Justifikasi Pembiayaan DP (Max RM {MAX_DP_FUNDING_RM.toLocaleString()})
+                      </h3>
+                      <span className={`font-mono font-bold text-sm px-2.5 py-0.5 rounded border ${
+                        selectedAppForDetail.market.fundingRequested <= MAX_DP_FUNDING_RM
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                          : 'bg-rose-50 text-rose-800 border-rose-300'
+                      }`}>
+                        RM {selectedAppForDetail.market.fundingRequested.toLocaleString()}
+                      </span>
+                    </div>
+
+                    {selectedAppForDetail.market.utilizationBreakdown && (
+                      <div className="border border-slate-200 rounded-lg overflow-hidden">
+                        <table className="w-full text-[11px] text-left">
+                          <thead className="bg-slate-50 border-b border-slate-200 font-semibold text-slate-600">
+                            <tr>
+                              <th className="p-2">Kategori Perbelanjaan DP (q65)</th>
+                              <th className="p-2 text-right">Jumlah Dipohon (RM)</th>
+                              <th className="p-2 text-right">%</th>
+                              <th className="p-2">Aktiviti Dirancang</th>
+                              <th className="p-2">Catatan</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {selectedAppForDetail.market.utilizationBreakdown.map((item, idx) => (
+                              <tr key={idx}>
+                                <td className="p-2 font-semibold text-slate-900">{item.category}</td>
+                                <td className="p-2 text-right font-mono font-bold">RM {item.amount.toLocaleString()}</td>
+                                <td className="p-2 text-right font-mono text-slate-600">{item.percentage}%</td>
+                                <td className="p-2 text-slate-700">{item.plannedActivities || '-'}</td>
+                                <td className="p-2 text-slate-500">{item.notes || '-'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {selectedAppForDetail.market.justification && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                        <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                          <span className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
+                            Justifikasi Teknologi &amp; Keperluan DP (q68)
+                          </span>
+                          <p className="text-slate-800 text-[11px] leading-relaxed">
+                            {selectedAppForDetail.market.justification.techAndReasonDP}
+                          </p>
+                        </div>
+                        <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
+                          <span className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
+                            Huraian Jurang Pengkomersialan (q69)
+                          </span>
+                          <p className="text-slate-800 text-[11px] leading-relaxed">
+                            {selectedAppForDetail.market.justification.commercializationGap}
+                          </p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* SECTION F: Perakuan & Lampiran Sokongan */}
+                  <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                      <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5">
+                        <ClipboardCheck className="w-4 h-4 text-emerald-600" />
+                        F. Perakuan (7 Pengakuan Wajib) &amp; Dokumen Sokongan
+                      </h3>
+                      {selectedAppForDetail.declarations?.declarationDate && (
+                        <span className="text-[11px] font-mono text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
+                          Tarikh Perakuan (q80): {selectedAppForDetail.declarations.declarationDate}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {FORM1_DECLARATION_ITEMS.map((item) => {
+                        const checked = selectedAppForDetail.declarations?.[item.key] ?? true;
+                        return (
+                          <div
+                            key={item.key}
+                            className={`p-2 rounded-lg border text-[11px] flex items-start gap-2 ${
+                              checked
+                                ? 'bg-emerald-50/60 border-emerald-200 text-emerald-950'
+                                : 'bg-amber-50 border-amber-200 text-amber-950'
+                            }`}
+                          >
+                            {checked ? (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0 mt-0.5" />
+                            ) : (
+                              <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                            )}
+                            <div>
+                              <div className="font-bold">{item.title}</div>
+                              <div className="text-[10px] text-slate-500">Jotform: {item.jotformKey}</div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="space-y-2 pt-1">
+                      <span className="font-bold text-slate-800 text-[11px] flex items-center gap-1.5">
+                        <Paperclip className="w-3.5 h-3.5 text-slate-600" />
+                        Dokumen Seksyen C (TRL), Seksyen D (CRL) &amp; Seksyen F (Cop Syarikat) ({selectedAppForDetail.documents?.length || 0})
+                      </span>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {selectedAppForDetail.documents && selectedAppForDetail.documents.length > 0 ? (
+                          selectedAppForDetail.documents.map((doc) => (
+                            <div key={doc.id} className="p-2.5 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-between">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <FileText className="w-4 h-4 text-rose-500 shrink-0" />
+                                <div className="truncate">
+                                  <span className="font-semibold text-slate-900 truncate block text-[11px]">{doc.name}</span>
+                                  <span className="text-[10px] text-slate-500">
+                                    {doc.section || 'Form 1'} · {doc.size} · {doc.uploadedAt}
+                                  </span>
+                                </div>
+                              </div>
+                              {doc.url ? (
+                                <a
+                                  href={doc.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2.5 py-1 text-[11px] font-bold text-sky-700 bg-white border border-sky-200 rounded hover:bg-sky-50 flex items-center gap-1 ml-2 shrink-0"
+                                >
+                                  <ExternalLink className="w-3 h-3" /> View
+                                </a>
+                              ) : (
+                                <span className="text-[10px] text-slate-400 italic">Archived</span>
+                              )}
+                            </div>
+                          ))
+                        ) : (
+                          <p className="text-slate-400 italic text-[11px]">No initial documents uploaded.</p>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>

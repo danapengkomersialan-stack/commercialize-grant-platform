@@ -86,9 +86,16 @@ export const TreemapChart: React.FC<TreemapProps> = ({
   }, [filteredApps]);
 
   const avgTRL = useMemo(() => {
-    if (filteredApps.length === 0) return 0;
+    if (filteredApps.length === 0) return '0.0';
     const sum = filteredApps.reduce((acc, curr) => acc + curr.technology.trlLevel, 0);
     return (sum / filteredApps.length).toFixed(1);
+  }, [filteredApps]);
+
+  const avgCRL = useMemo(() => {
+    const withCrl = filteredApps.filter((a) => a.technology.crlValidation?.crlLevel);
+    if (withCrl.length === 0) return '0.0';
+    const sum = withCrl.reduce((acc, curr) => acc + (curr.technology.crlValidation?.crlLevel || 0), 0);
+    return (sum / withCrl.length).toFixed(1);
   }, [filteredApps]);
 
   // Calculate Treemap layout (squarified partition)
@@ -170,13 +177,13 @@ export const TreemapChart: React.FC<TreemapProps> = ({
 
         <div className="bg-white p-4 border border-slate-200 rounded-lg">
           <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
-            <span>Average Readiness</span>
+            <span>Average TRL &amp; CRL</span>
             <Layers className="w-4 h-4 text-emerald-600" />
           </div>
           <div className="text-xl font-bold font-mono tabular-nums text-slate-900">
-            TRL {avgTRL}
+            TRL {avgTRL} · CRL {avgCRL}
           </div>
-          <div className="text-xs text-slate-500 mt-1">Target range: TRL 6 – 9</div>
+          <div className="text-xs text-slate-500 mt-1">Form 1 scale: TRL 1–9 &amp; CRL 1–9</div>
         </div>
 
         <div className="bg-white p-4 border border-slate-200 rounded-lg">
@@ -324,6 +331,7 @@ export const TreemapChart: React.FC<TreemapProps> = ({
                             </span>
                             <span className="text-slate-500 font-medium">
                               {tile.state} · TRL {tile.app.technology.trlLevel}
+                              {tile.app.technology.crlValidation?.crlLevel ? `/CRL ${tile.app.technology.crlValidation.crlLevel}` : ''}
                             </span>
                           </div>
                         </div>
@@ -340,6 +348,10 @@ export const TreemapChart: React.FC<TreemapProps> = ({
             <div className="absolute bottom-4 right-4 bg-white/95 backdrop-blur-sm border border-slate-200 shadow-lg rounded-lg p-3 text-xs w-72 pointer-events-none z-20">
               <div className="font-bold text-slate-900">{hoveredTile.app.company.name}</div>
               <div className="text-slate-600 truncate mt-0.5">{hoveredTile.app.technology.productName}</div>
+              <div className="text-[10px] text-sky-700 font-medium truncate mt-0.5">
+                {hoveredTile.app.company.organizationCategory || hoveredTile.app.company.sector}
+                {hoveredTile.app.company.industry ? ` · ${hoveredTile.app.company.industry}` : ''}
+              </div>
               <div className="mt-2 pt-2 border-t border-slate-100 grid grid-cols-2 gap-2 text-[11px]">
                 <div>
                   <span className="text-slate-500 block">Requested Grant:</span>
@@ -349,7 +361,10 @@ export const TreemapChart: React.FC<TreemapProps> = ({
                 </div>
                 <div>
                   <span className="text-slate-500 block">Readiness:</span>
-                  <span className="font-semibold text-slate-800">TRL {hoveredTile.app.technology.trlLevel}</span>
+                  <span className="font-semibold text-slate-800">
+                    TRL {hoveredTile.app.technology.trlLevel}
+                    {hoveredTile.app.technology.crlValidation?.crlLevel ? ` · CRL ${hoveredTile.app.technology.crlValidation.crlLevel}` : ''}
+                  </span>
                 </div>
                 <div>
                   <span className="text-slate-500 block">Annual Turnover:</span>
