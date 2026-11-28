@@ -28,11 +28,15 @@ import {
 interface DatabaseConfigModalProps {
   isOpen: boolean;
   onClose: () => void;
+  applicationCount?: number;
+  onClearAllApplications?: () => Promise<{ ok: boolean; error?: string }>;
 }
 
 export const DatabaseConfigModal: React.FC<DatabaseConfigModalProps> = ({
   isOpen,
   onClose,
+  applicationCount = 0,
+  onClearAllApplications,
 }) => {
   const [activeModalTab, setActiveModalTab] = useState<'env' | 'schema' | 'migration'>('schema');
   const [testing, setTesting] = useState(false);
@@ -43,6 +47,8 @@ export const DatabaseConfigModal: React.FC<DatabaseConfigModalProps> = ({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [inputAnonKey, setInputAnonKey] = useState<string>('');
   const [saveSuccessMsg, setSaveSuccessMsg] = useState<string | null>(null);
+  const [confirmClearApps, setConfirmClearApps] = useState(false);
+  const [clearingApps, setClearingApps] = useState(false);
 
   const config = getSupabaseConfig();
   const configured = isSupabaseConfigured();
@@ -390,15 +396,59 @@ ON CONFLICT (email) DO NOTHING;`;
 
               {/* Action row */}
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                <a
-                  href={`https://supabase.com/dashboard/project/${config.projectRef}/sql/new`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-semibold flex items-center gap-1.5 transition-colors"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Open Supabase SQL Editor</span>
-                </a>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={`https://supabase.com/dashboard/project/${config.projectRef}/sql/new`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-semibold flex items-center gap-1.5 transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Open Supabase SQL Editor</span>
+                  </a>
+                  {onClearAllApplications && (
+                    !confirmClearApps ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearApps(true)}
+                        className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-semibold flex items-center gap-1.5 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Clear All Applications ({applicationCount})</span>
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-1.5 bg-rose-50 border border-rose-300 rounded-lg px-2.5 py-1.5">
+                        <span className="text-[11px] font-semibold text-rose-800">
+                          Delete all applications?
+                        </span>
+                        <button
+                          type="button"
+                          disabled={clearingApps}
+                          onClick={async () => {
+                            setClearingApps(true);
+                            try {
+                              await onClearAllApplications();
+                              setConfirmClearApps(false);
+                            } finally {
+                              setClearingApps(false);
+                            }
+                          }}
+                          className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-bold disabled:opacity-60"
+                        >
+                          {clearingApps ? 'Clearing...' : 'Confirm'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={clearingApps}
+                          onClick={() => setConfirmClearApps(false)}
+                          className="px-2 py-1 bg-white border border-slate-200 text-slate-600 rounded text-[11px] font-semibold"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )
+                  )}
+                </div>
 
                 <button
                   type="button"

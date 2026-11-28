@@ -15,7 +15,6 @@ import {
 import {
   INITIAL_APPLICATIONS,
   INITIAL_NOTIFICATIONS,
-  MOCK_REVIEWERS,
   MOCK_ANALYSTS,
 } from '../data/mockData';
 import { getSupabaseClient, isSupabaseConfigured } from './supabase';
@@ -27,6 +26,10 @@ import {
   extractJotformRawAnswers,
   isJotformForm2Submission,
 } from './jotformParser';
+import {
+  pickBalancedAnalystReviewers,
+  resolveReviewerIdentity,
+} from './reviewerAssignment';
 
 const STORAGE_KEYS = {
   APPLICATIONS: 'crg_grant_applications_v1',
@@ -96,6 +99,31 @@ export class GrantStore {
             needsSave = true;
           } else if (app.assignedAnalystName === 'Marcus Lee Wei Jun') {
             app.assignedAnalystName = 'Nur Alya Batrisya Ismail';
+            needsSave = true;
+          }
+          if (app.assignedReviewers?.some((rid) => rid.startsWith('rev-'))) {
+            const legacyMap: Record<string, { id: string; name: string }> = {
+              'rev-01': { id: 'ana-01', name: 'Muhammad Hafiz Hamzah' },
+              'rev-02': { id: 'ana-02', name: 'Nur Alya Batrisya Ismail' },
+              'rev-03': { id: 'ana-03', name: 'Badzlan Aiman Khan Beramkhan' },
+              'rev-04': { id: 'ana-04', name: 'Suriana Hamzah' },
+            };
+            const mappedR1 = legacyMap[app.assignedReviewers[0]]?.id || initApp?.assignedReviewers?.[0] || 'ana-01';
+            let mappedR2 = legacyMap[app.assignedReviewers[1]]?.id || initApp?.assignedReviewers?.[1] || 'ana-02';
+            if (mappedR2 === mappedR1) {
+              mappedR2 = mappedR1 === 'ana-01' ? 'ana-02' : 'ana-01';
+            }
+            app.assignedReviewers = [mappedR1, mappedR2];
+            if (app.reviewer1Score && legacyMap[app.reviewer1Score.reviewerId]) {
+              const repl = legacyMap[app.reviewer1Score.reviewerId];
+              app.reviewer1Score.reviewerId = repl.id;
+              app.reviewer1Score.reviewerName = repl.name;
+            }
+            if (app.reviewer2Score && legacyMap[app.reviewer2Score.reviewerId]) {
+              const repl = legacyMap[app.reviewer2Score.reviewerId];
+              app.reviewer2Score.reviewerId = repl.id;
+              app.reviewer2Score.reviewerName = repl.name;
+            }
             needsSave = true;
           }
           if (app.reviewer1Score && (!app.reviewer1Score.criterionRemarks || Object.keys(app.reviewer1Score.criterionRemarks).length === 0)) {
@@ -237,8 +265,8 @@ export class GrantStore {
           declarations: app.declarations || {},
           revenue_model: app.market.revenueModel,
           export_potential: app.market.exportPotential,
-          assigned_reviewer_1_id: app.assignedReviewers?.[0] || 'rev-01',
-          assigned_reviewer_2_id: app.assignedReviewers?.[1] || 'rev-02',
+          assigned_reviewer_1_id: app.assignedReviewers?.[0] || null,
+          assigned_reviewer_2_id: app.assignedReviewers?.[1] || null,
           composite_score: app.compositeScore ?? null,
           baseline_passed: Boolean(app.baselinePassed),
           assigned_analyst_id: app.assignedAnalystId || null,
@@ -336,81 +364,111 @@ export class GrantStore {
     const localNotes = this.getNotifications();
     const localBaseline = this.getBaselineThreshold();
 
-    if (!isSupabaseConfigured()) {
-      return {
-        applications: localApps,
-        notifications: localNotes,
-        baselineThreshold: localBaseline,
-        syncedFromDb: false,
-        dbCount: 0,
-      };
-    }
-
-    const client = getSupabaseClient();
-    if (!client) {
-      return {
-        applications: localApps,
-        notifications: localNotes,
-        baselineThreshold: localBaseline,
-        syncedFromDb: false,
-        dbCount: 0,
-      };
-    }
+    let dbRows: any[] = [];
+    let reviewRows: any[] = [];
+    let nextBaseline = localBaseline;
+    let nextNotes = localNotes;
+    let dbReached = false;
+    let lastError: string | undefined;
 
     try {
-      const [appsRes, reviewsRes, settingsRes, notesRes] = await Promise.all([
-        client
-          .from('applications')
-          .select('*, company:companies(*)')
-          .order('created_at', { ascending: false }),
-        client.from('reviews').select('*'),
-        client.from('grant_settings').select('baseline_threshold').eq('key', 'global').maybeSingle(),
-        client
-          .from('email_notifications')
-          .select('*')
-          .order('sent_at', { ascending: false })
-          .limit(100),
-      ]);
+      const client = isSupabaseConfigured() ? getSupabaseClient() : null;
+      if (client) {
+        const [appsRes, reviewsRes, settingsRes, notesRes] = await Promise.all([
+          client
+            .from('applications')
+            .select('*, company:companies(*)')
+            .order('created_at', { ascending: false }),
+          client.from('reviews').select('*'),
+          client.from('grant_settings').select('baseline_threshold').eq('key', 'global').maybeSingle(),
+          client
+            .from('email_notifications')
+            .select('*')
+            .order('sent_at', { ascending: false })
+            .limit(100),
+        ]);
 
-      if (appsRes.error) {
+        if (!appsRes.error) {
+          dbReached = true;
+          dbRows = appsRes.data || [];
+          reviewRows = reviewsRes.data || [];
+          if (settingsRes.data && typeof settingsRes.data.baseline_threshold === 'number') {
+            nextBaseline = Number(settingsRes.data.baseline_threshold);
+            localStorage.setItem(STORAGE_KEYS.BASELINE, nextBaseline.toString());
+          }
+          if (!notesRes.error && Array.isArray(notesRes.data)) {
+            nextNotes = notesRes.data.map((n: any) => ({
+              id: n.id,
+              applicationId: n.application_id,
+              companyName: n.company_name,
+              recipientEmail: n.recipient_email,
+              recipientName: n.recipient_name,
+              recipientRole: n.recipient_role,
+              subject: n.subject,
+              body: n.body,
+              templateType: n.template_type,
+              sentAt: n.sent_at,
+              status: n.status || 'delivered',
+            }));
+            this.saveNotifications(nextNotes);
+          }
+        } else {
+          lastError = appsRes.error.message;
+        }
+      }
+
+      // Server API fallback (uses server-side Supabase/PostgreSQL credentials)
+      if (!dbReached && typeof window !== 'undefined') {
+        try {
+          const resp = await fetch('/api/applications', { method: 'GET' });
+          if (resp.ok) {
+            const payload = await resp.json();
+            if (payload?.ok) {
+              dbReached = true;
+              dbRows = Array.isArray(payload.applications) ? payload.applications : [];
+              reviewRows = Array.isArray(payload.reviews) ? payload.reviews : [];
+              if (typeof payload.baselineThreshold === 'number') {
+                nextBaseline = Number(payload.baselineThreshold);
+                localStorage.setItem(STORAGE_KEYS.BASELINE, nextBaseline.toString());
+              }
+              if (Array.isArray(payload.notifications)) {
+                nextNotes = payload.notifications.map((n: any) => ({
+                  id: n.id,
+                  applicationId: n.application_id,
+                  companyName: n.company_name,
+                  recipientEmail: n.recipient_email,
+                  recipientName: n.recipient_name,
+                  recipientRole: n.recipient_role,
+                  subject: n.subject,
+                  body: n.body,
+                  templateType: n.template_type,
+                  sentAt: n.sent_at,
+                  status: n.status || 'delivered',
+                }));
+                this.saveNotifications(nextNotes);
+              }
+            }
+          }
+        } catch {
+          // ignore server fallback error if offline
+        }
+      }
+
+      if (!dbReached) {
         return {
           applications: localApps,
           notifications: localNotes,
           baselineThreshold: localBaseline,
           syncedFromDb: false,
           dbCount: 0,
-          error: appsRes.error.message,
+          error: lastError,
         };
       }
 
-      let nextBaseline = localBaseline;
-      if (settingsRes.data && typeof settingsRes.data.baseline_threshold === 'number') {
-        nextBaseline = Number(settingsRes.data.baseline_threshold);
-        localStorage.setItem(STORAGE_KEYS.BASELINE, nextBaseline.toString());
-      }
-
-      let nextNotes = localNotes;
-      if (notesRes.data && notesRes.data.length > 0) {
-        nextNotes = notesRes.data.map((n: any) => ({
-          id: n.id,
-          applicationId: n.application_id,
-          companyName: n.company_name,
-          recipientEmail: n.recipient_email,
-          recipientName: n.recipient_name,
-          recipientRole: n.recipient_role,
-          subject: n.subject,
-          body: n.body,
-          templateType: n.template_type,
-          sentAt: n.sent_at,
-          status: n.status || 'delivered',
-        }));
-        this.saveNotifications(nextNotes);
-      }
-
-      const dbRows = appsRes.data || [];
       if (dbRows.length === 0) {
+        this.saveApplications([]);
         return {
-          applications: localApps,
+          applications: [],
           notifications: nextNotes,
           baselineThreshold: nextBaseline,
           syncedFromDb: true,
@@ -419,8 +477,8 @@ export class GrantStore {
       }
 
       const reviewsByAppId = new Map<string, ReviewerScore[]>();
-      if (reviewsRes.data) {
-        for (const r of reviewsRes.data) {
+      if (reviewRows.length > 0) {
+        for (const r of reviewRows) {
           const list = reviewsByAppId.get(r.application_id) || [];
           list.push({
             reviewerId: r.reviewer_id,
@@ -453,8 +511,17 @@ export class GrantStore {
         const comp = row.company || {};
         const ownership = comp.ownership_data || {};
         const appReviews = reviewsByAppId.get(row.id) || [];
-        const r1Id = row.assigned_reviewer_1_id || 'rev-01';
-        const r2Id = row.assigned_reviewer_2_id || 'rev-02';
+        const fallbackPair = pickBalancedAnalystReviewers(this.getAnalysts(), dbRows);
+        const r1Id = row.assigned_reviewer_1_id || fallbackPair.reviewer1Id;
+        let r2Id = row.assigned_reviewer_2_id || fallbackPair.reviewer2Id;
+        if (r2Id && r2Id === r1Id) {
+          r2Id =
+            fallbackPair.reviewer2Id && fallbackPair.reviewer2Id !== r1Id
+              ? fallbackPair.reviewer2Id
+              : fallbackPair.reviewer1Id !== r1Id
+              ? fallbackPair.reviewer1Id
+              : '';
+        }
         const r1Score =
           appReviews.find((rv) => rv.reviewerId === r1Id) || appReviews[0] || undefined;
         const r2Score =
@@ -953,17 +1020,35 @@ export class GrantStore {
     return newEmail;
   }
 
+  static getNextBalancedReviewers(excludeAppId?: string): [string, string] {
+    const apps = this.getApplications().filter((a) => !excludeAppId || a.id !== excludeAppId);
+    const pair = pickBalancedAnalystReviewers(this.getAnalysts(), apps);
+    return [pair.reviewer1Id, pair.reviewer2Id];
+  }
+
   static createApplication(
     appData: Omit<GrantApplication, 'id' | 'createdAt' | 'updatedAt' | 'assignedReviewers'> & {
       id?: string;
+      assignedReviewers?: [string, string];
     }
   ): GrantApplication {
     const apps = this.getApplications();
+    const analysts = this.getAnalysts();
     const nextNum = 100 + apps.length + 1;
-    const { id: providedId, ...restAppData } = appData;
+    const { id: providedId, assignedReviewers: providedReviewers, ...restAppData } = appData;
     const cleanProvidedId = providedId ? String(providedId).trim() : '';
     const newId = cleanProvidedId || `CRG-2026-0${nextNum}`;
-    const assignedReviewers: [string, string] = ['rev-01', 'rev-02'];
+
+    const balancedPair = pickBalancedAnalystReviewers(analysts, apps);
+    const hasValidProvidedPair =
+      providedReviewers &&
+      providedReviewers[0] &&
+      providedReviewers[1] &&
+      providedReviewers[0] !== providedReviewers[1];
+
+    const assignedReviewers: [string, string] = hasValidProvidedPair
+      ? [providedReviewers[0], providedReviewers[1]]
+      : [balancedPair.reviewer1Id, balancedPair.reviewer2Id];
 
     const newApp: GrantApplication = {
       ...restAppData,
@@ -989,6 +1074,36 @@ export class GrantStore {
       templateType: 'SUBMISSION_CONFIRMATION',
     });
 
+    // Notify the two evenly auto-assigned Form 1 reviewers (analysts)
+    const r1 = resolveReviewerIdentity(assignedReviewers[0], analysts);
+    const r2 = resolveReviewerIdentity(assignedReviewers[1], analysts);
+
+    if (r1) {
+      this.dispatchEmail({
+        applicationId: newId,
+        companyName: newApp.company.name,
+        recipientEmail: r1.email,
+        recipientName: r1.name,
+        recipientRole: 'reviewer',
+        subject: `[Auto-Assigned Form 1 Review] Reviewer 1: ${newApp.company.name} (${newId})`,
+        body: `Dear ${r1.name},\n\nYou have been automatically assigned as Reviewer 1 for Form 1 review of grant application ${newId} (${newApp.company.name} - "${newApp.technology.productName}").\n\nPlease log in to the CRM to complete your Form 1 review.\n\nGrant Secretariat`,
+        templateType: 'REVIEWER_ASSIGNMENT',
+      });
+    }
+
+    if (r2 && r2.id !== r1?.id) {
+      this.dispatchEmail({
+        applicationId: newId,
+        companyName: newApp.company.name,
+        recipientEmail: r2.email,
+        recipientName: r2.name,
+        recipientRole: 'reviewer',
+        subject: `[Auto-Assigned Form 1 Review] Reviewer 2: ${newApp.company.name} (${newId})`,
+        body: `Dear ${r2.name},\n\nYou have been automatically assigned as Reviewer 2 for Form 1 review of grant application ${newId} (${newApp.company.name} - "${newApp.technology.productName}").\n\nPlease log in to the CRM to complete your Form 1 review.\n\nGrant Secretariat`,
+        templateType: 'REVIEWER_ASSIGNMENT',
+      });
+    }
+
     return newApp;
   }
 
@@ -1010,12 +1125,17 @@ export class GrantStore {
   }
 
   static assignReviewers(appId: string, reviewer1Id: string, reviewer2Id: string): GrantApplication | null {
+    if (!reviewer1Id || !reviewer2Id || reviewer1Id === reviewer2Id) {
+      return null;
+    }
+
     const apps = this.getApplications();
     const app = apps.find((a) => a.id === appId);
     if (!app) return null;
 
-    const r1 = MOCK_REVIEWERS.find((r) => r.id === reviewer1Id);
-    const r2 = MOCK_REVIEWERS.find((r) => r.id === reviewer2Id);
+    const analysts = this.getAnalysts();
+    const r1 = resolveReviewerIdentity(reviewer1Id, analysts);
+    const r2 = resolveReviewerIdentity(reviewer2Id, analysts);
 
     const updatedApp = this.updateApplication(appId, {
       assignedReviewers: [reviewer1Id, reviewer2Id],
@@ -1219,6 +1339,75 @@ export class GrantStore {
     }
 
     return this.createApplication(form1Payload);
+  }
+
+  static async clearAllApplications(): Promise<{
+    ok: boolean;
+    deletedApplications: number;
+    remainingApplications: number;
+    error?: string;
+  }> {
+    this.saveApplications([]);
+    this.saveNotifications([]);
+
+    let deletedApplications = 0;
+    let remainingApplications = 0;
+    let serverCleared = false;
+    let serverError: string | undefined;
+
+    if (typeof window !== 'undefined') {
+      try {
+        const resp = await fetch('/api/applications', { method: 'DELETE' });
+        const data = await resp.json().catch(() => null);
+        if (resp.ok && data?.ok) {
+          serverCleared = true;
+          deletedApplications = Number(data.deletedApplications || 0);
+          remainingApplications = Number(data.remainingApplications || 0);
+        } else if (data?.error) {
+          serverError = data.error;
+        }
+      } catch (err: unknown) {
+        serverError = err instanceof Error ? err.message : String(err);
+      }
+    }
+
+    if (!serverCleared && isSupabaseConfigured()) {
+      const client = getSupabaseClient();
+      if (client) {
+        try {
+          await client.from('reviews').delete().gte('id', 0);
+          await client.from('application_documents').delete().gte('id', 0);
+          const { error: appErr } = await client.from('applications').delete().neq('id', '');
+          if (appErr) throw new Error(appErr.message);
+          await client.from('companies').delete().gte('id', 0);
+          await client.from('email_notifications').delete().neq('id', '');
+          await client.from('analysts').update({ active_cases_count: 0 }).neq('id', '');
+          return { ok: true, deletedApplications: 0, remainingApplications: 0 };
+        } catch (err: unknown) {
+          return {
+            ok: false,
+            deletedApplications: 0,
+            remainingApplications: 0,
+            error: err instanceof Error ? err.message : String(err),
+          };
+        }
+      }
+    }
+
+    if (!serverCleared && serverError) {
+      return {
+        ok: false,
+        deletedApplications,
+        remainingApplications,
+        error: serverError,
+      };
+    }
+
+    return {
+      ok: true,
+      deletedApplications,
+      remainingApplications,
+    };
   }
 
   static resetToDefault(): void {

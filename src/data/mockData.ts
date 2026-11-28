@@ -1,91 +1,8 @@
-import { GrantApplication, ReviewerProfile, AnalystProfile, EmailNotification } from '../types/grant';
+import { GrantApplication, AnalystProfile, EmailNotification } from '../types/grant';
 import { calculateWeightedScore } from '../services/rubricMath';
+import { DEFAULT_MRANTI_ANALYSTS } from '../constants/defaultAnalysts';
 
-export const MOCK_REVIEWERS: ReviewerProfile[] = [
-  {
-    id: 'rev-01',
-    name: 'Dr. Aiman Razak, CEng',
-    email: 'aiman.razak@techreviewers.my',
-    expertise: ['Deep Tech & AI', 'Smart Manufacturing & IoT'],
-    organization: 'Malaysian Academy of Technology & Applied Science',
-    activeReviewsCount: 3,
-  },
-  {
-    id: 'rev-02',
-    name: 'Ir. Tan Mei Ling',
-    email: 'meiling.tan@commercialise-advisory.com',
-    expertise: ['Clean Energy & Mobility', 'AgriTech & Food Security'],
-    organization: 'Sustainable Ventures Advisory',
-    activeReviewsCount: 2,
-  },
-  {
-    id: 'rev-03',
-    name: 'Dr. Faridah Yusof',
-    email: 'faridah.yusof@biotech-consortium.org',
-    expertise: ['Digital Health & Biotech', 'AgriTech & Food Security'],
-    organization: 'National Bio-Innovation Institute',
-    activeReviewsCount: 2,
-  },
-  {
-    id: 'rev-04',
-    name: 'Razif Hashim',
-    email: 'razif.hashim@fintech-ventures.my',
-    expertise: ['Creative Multimedia & FinTech', 'Deep Tech & AI'],
-    organization: 'Apex Commercial Capital',
-    activeReviewsCount: 1,
-  },
-];
-
-export const MOCK_ANALYSTS: AnalystProfile[] = [
-  {
-    id: 'ana-01',
-    name: 'Muhammad Hafiz Hamzah',
-    email: 'muhammadhafiz.h@mranti.my',
-    specialization: 'Commercial & Technical Due Diligence',
-    activeCasesCount: 2,
-    isActive: true,
-  },
-  {
-    id: 'ana-02',
-    name: 'Nur Alya Batrisya Ismail',
-    email: 'alya@mranti.my',
-    specialization: 'Financial Modeling & Commercialization Readiness',
-    activeCasesCount: 1,
-    isActive: true,
-  },
-  {
-    id: 'ana-03',
-    name: 'Badzlan Aiman Khan Beramkhan',
-    email: 'badzlan.khan@mranti.my',
-    specialization: 'Deep Tech & Industry Validation',
-    activeCasesCount: 0,
-    isActive: true,
-  },
-  {
-    id: 'ana-04',
-    name: 'Suriana Hamzah',
-    email: 'rossuriana@mranti.my',
-    specialization: 'Grant Governance & IP Commercialization',
-    activeCasesCount: 0,
-    isActive: true,
-  },
-  {
-    id: 'ana-05',
-    name: 'Sharienna Sharman',
-    email: 'sharienna@mranti.my',
-    specialization: 'Market Expansion & Enterprise Partnerships',
-    activeCasesCount: 0,
-    isActive: true,
-  },
-  {
-    id: 'ana-06',
-    name: 'Muhammad Zulfikri bin Darus',
-    email: 'zulfikri@mranti.my',
-    specialization: 'Capex Audit & Operational Verification',
-    activeCasesCount: 0,
-    isActive: true,
-  },
-];
+export const MOCK_ANALYSTS: AnalystProfile[] = DEFAULT_MRANTI_ANALYSTS;
 
 const r1ScoresSample = {
   marketPotential: 8,
@@ -255,10 +172,10 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
       { id: 'doc-02', name: 'Customer_LOI_Plantation_Pilots_2026.pdf', type: 'application/pdf', size: '2.1 MB', section: 'CRL (Section D)', uploadedAt: '2026-09-18' },
       { id: 'doc-03', name: 'BioHarvest_Company_Stamp_Authorization.pdf', type: 'application/pdf', size: '1.4 MB', section: 'Company Stamp (Section G)', uploadedAt: '2026-09-19' },
     ],
-    assignedReviewers: ['rev-01', 'rev-02'],
+    assignedReviewers: ['ana-01', 'ana-02'],
     reviewer1Score: {
-      reviewerId: 'rev-01',
-      reviewerName: 'Dr. Aiman Razak, CEng',
+      reviewerId: 'ana-01',
+      reviewerName: 'Muhammad Hafiz Hamzah',
       reviewerRole: 'Technical Lead Evaluator',
       scores: r1ScoresSample,
       criterionRemarks: {
@@ -274,8 +191,8 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
       evaluatedAt: '2026-09-24',
     },
     reviewer2Score: {
-      reviewerId: 'rev-02',
-      reviewerName: 'Ir. Tan Mei Ling',
+      reviewerId: 'ana-02',
+      reviewerName: 'Nur Alya Batrisya Ismail',
       reviewerRole: 'Commercial & Market Evaluator',
       scores: r2ScoresSample,
       criterionRemarks: {
@@ -466,10 +383,10 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
       { id: 'doc-05', name: 'Hospital_Feedback_Validation_Summary.pdf', type: 'application/pdf', size: '1.8 MB', section: 'CRL (Section D)', uploadedAt: '2026-10-02' },
       { id: 'doc-05b', name: 'NeuroSense_Authorization_Stamp.pdf', type: 'application/pdf', size: '0.9 MB', section: 'Company Stamp (Section G)', uploadedAt: '2026-10-02' },
     ],
-    assignedReviewers: ['rev-03', 'rev-01'],
+    assignedReviewers: ['ana-03', 'ana-04'],
     reviewer1Score: {
-      reviewerId: 'rev-03',
-      reviewerName: 'Dr. Faridah Yusof',
+      reviewerId: 'ana-03',
+      reviewerName: 'Badzlan Aiman Khan Beramkhan',
       reviewerRole: 'Biotech & Medical Device Lead',
       scores: {
         marketPotential: 8,
@@ -603,10 +520,10 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
       { id: 'doc-07', name: 'RE100_Customer_Purchase_Orders.pdf', type: 'application/pdf', size: '5.1 MB', section: 'CRL (Section D)', uploadedAt: '2026-08-10' },
       { id: 'doc-07b', name: 'VoltGrid_Company_Stamp_Signatory.pdf', type: 'application/pdf', size: '1.1 MB', section: 'Company Stamp (Section G)', uploadedAt: '2026-08-10' },
     ],
-    assignedReviewers: ['rev-02', 'rev-01'],
+    assignedReviewers: ['ana-05', 'ana-06'],
     reviewer1Score: {
-      reviewerId: 'rev-02',
-      reviewerName: 'Ir. Tan Mei Ling',
+      reviewerId: 'ana-05',
+      reviewerName: 'Sharienna Sharman',
       reviewerRole: 'Energy Sector Specialist',
       scores: {
         marketPotential: 9,
@@ -628,8 +545,8 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
       evaluatedAt: '2026-08-20',
     },
     reviewer2Score: {
-      reviewerId: 'rev-01',
-      reviewerName: 'Dr. Aiman Razak, CEng',
+      reviewerId: 'ana-06',
+      reviewerName: 'Muhammad Zulfikri bin Darus',
       reviewerRole: 'Technical Lead Evaluator',
       scores: {
         marketPotential: 8,
@@ -767,7 +684,7 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
       { id: 'doc-09', name: 'Packaging_Converter_Trial_Feedback.pdf', type: 'application/pdf', size: '1.5 MB', section: 'CRL (Section D)', uploadedAt: '2026-10-12' },
       { id: 'doc-09b', name: 'BorneoBioResin_Cop_Syarikat.pdf', type: 'application/pdf', size: '0.8 MB', section: 'Company Stamp (Section G)', uploadedAt: '2026-10-12' },
     ],
-    assignedReviewers: ['rev-02', 'rev-03'],
+    assignedReviewers: ['ana-01', 'ana-03'],
     createdAt: '2026-10-12T14:30:00Z',
     updatedAt: '2026-10-12T14:30:00Z',
   },
@@ -882,10 +799,10 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
       { id: 'doc-11', name: 'OSAT_Purchase_Order_Summary_FY25.pdf', type: 'application/pdf', size: '3.4 MB', section: 'CRL (Section D)', uploadedAt: '2026-09-01' },
       { id: 'doc-11b', name: 'CogniEdge_Company_Stamp_Auth.pdf', type: 'application/pdf', size: '1.0 MB', section: 'Company Stamp (Section G)', uploadedAt: '2026-09-01' },
     ],
-    assignedReviewers: ['rev-01', 'rev-04'],
+    assignedReviewers: ['ana-02', 'ana-04'],
     reviewer1Score: {
-      reviewerId: 'rev-01',
-      reviewerName: 'Dr. Aiman Razak, CEng',
+      reviewerId: 'ana-02',
+      reviewerName: 'Nur Alya Batrisya Ismail',
       reviewerRole: 'Technical Lead Evaluator',
       scores: {
         marketPotential: 9,
@@ -907,8 +824,8 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
       evaluatedAt: '2026-09-12',
     },
     reviewer2Score: {
-      reviewerId: 'rev-04',
-      reviewerName: 'Razif Hashim',
+      reviewerId: 'ana-04',
+      reviewerName: 'Suriana Hamzah',
       reviewerRole: 'Commercial & Financial Evaluator',
       scores: {
         marketPotential: 8,
@@ -1040,7 +957,7 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
       { id: 'doc-13', name: 'Aquaculture_Farm_Validation_Letters.pdf', type: 'application/pdf', size: '1.2 MB', section: 'CRL (Section D)', uploadedAt: '2026-10-10' },
       { id: 'doc-13b', name: 'AquaSmart_Company_Stamp.pdf', type: 'application/pdf', size: '0.7 MB', section: 'Company Stamp (Section G)', uploadedAt: '2026-10-10' },
     ],
-    assignedReviewers: ['rev-02', 'rev-01'],
+    assignedReviewers: ['ana-05', 'ana-01'],
     createdAt: '2026-10-10T09:15:00Z',
     updatedAt: '2026-10-11T10:00:00Z',
   },
@@ -1154,10 +1071,10 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
       { id: 'doc-15', name: 'Plantation_Estate_LOIs_Sabah.pdf', type: 'application/pdf', size: '2.3 MB', section: 'CRL (Section D)', uploadedAt: '2026-10-05' },
       { id: 'doc-15b', name: 'Kinabalu_AgroBiotic_Company_Stamp.pdf', type: 'application/pdf', size: '1.1 MB', section: 'Company Stamp (Section G)', uploadedAt: '2026-10-05' },
     ],
-    assignedReviewers: ['rev-02', 'rev-03'],
+    assignedReviewers: ['ana-06', 'ana-03'],
     reviewer1Score: {
-      reviewerId: 'rev-02',
-      reviewerName: 'Ir. Tan Mei Ling',
+      reviewerId: 'ana-06',
+      reviewerName: 'Muhammad Zulfikri bin Darus',
       reviewerRole: 'AgriTech Evaluator',
       scores: {
         marketPotential: 9,

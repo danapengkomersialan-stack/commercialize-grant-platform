@@ -81,10 +81,10 @@ export default function App() {
       setAnalysts(analystRes.analysts);
 
       if (showFeedback) {
-        if (!isSupabaseConfigured()) {
-          showToast('Supabase env vars not set in browser. Click "DB / Env" to check setup.');
-        } else if (appRes.error) {
+        if (appRes.error) {
           showToast(`Supabase sync warning: ${appRes.error}`);
+        } else if (!appRes.syncedFromDb && !isSupabaseConfigured()) {
+          showToast('Supabase env vars not set in browser. Click "DB / Env" to check setup.');
         } else if (appRes.dbCount > 0) {
           showToast(
             `Synced ${appRes.dbCount} application${appRes.dbCount === 1 ? '' : 's'} & ${analystRes.analysts.length} analysts from Supabase.`
@@ -101,6 +101,18 @@ export default function App() {
     }
   };
 
+  const handleClearAllApplications = async () => {
+    const res = await GrantStore.clearAllApplications();
+    setApplications([]);
+    setNotifications([]);
+    if (res.ok) {
+      showToast('All applications cleared from database & CRM. Analysts preserved.');
+    } else {
+      showToast(`Cleared local CRM cache; DB warning: ${res.error || 'Unknown error'}`);
+    }
+    return res;
+  };
+
   useEffect(() => {
     reloadData();
     void handleSyncFromSupabase(false);
@@ -114,6 +126,10 @@ export default function App() {
   };
 
   const handleAssignReviewers = (appId: string, r1Id: string, r2Id: string) => {
+    if (!r1Id || !r2Id || r1Id === r2Id) {
+      showToast('Reviewer 1 and Reviewer 2 cannot be the same analyst.');
+      return;
+    }
     GrantStore.assignReviewers(appId, r1Id, r2Id);
     reloadData();
     showToast(`Reviewers assigned for ${appId}. Review invitations dispatched via email.`);
@@ -506,6 +522,7 @@ export default function App() {
       {reviewingApp && (
         <DualReviewerModal
           application={reviewingApp}
+          analysts={analysts}
           baselineThreshold={baselineThreshold}
           onClose={() => setReviewingApp(null)}
           onSubmitReview={handleSubmitReviewScore}
@@ -516,6 +533,8 @@ export default function App() {
       {/* Supabase Environment & Connectivity Modal */}
       <DatabaseConfigModal
         isOpen={showDbModal}
+        applicationCount={applications.length}
+        onClearAllApplications={handleClearAllApplications}
         onClose={() => {
           setShowDbModal(false);
           void handleSyncFromSupabase(true);

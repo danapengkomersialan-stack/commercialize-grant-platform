@@ -2,7 +2,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import crypto from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { Pool } from 'pg';
-import type { DocumentAttachment, GrantApplication, SupplementarySubmission } from '../src/types/grant.ts';
+import type {
+  AnalystProfile,
+  DocumentAttachment,
+  SupplementarySubmission,
+} from '../src/types/grant.ts';
+import { DEFAULT_MRANTI_ANALYSTS } from '../src/constants/defaultAnalysts.ts';
+import { pickBalancedAnalystReviewers } from '../src/services/reviewerAssignment.ts';
 import {
   buildForm1ApplicationInput,
   buildForm2SupplementaryPayload,
@@ -205,6 +211,8 @@ async function saveViaSupabaseClient(
   companyName: string;
   productName: string;
   documentsCount: number;
+  assignedReviewer1Id?: string;
+  assignedReviewer2Id?: string;
 }> {
   const client = getServerSupabaseClient();
   if (!client) {
@@ -344,11 +352,51 @@ async function saveViaSupabaseClient(
 
   const { data: existingApp } = await client
     .from('applications')
-    .select('id, status, supplementary_submissions')
+    .select('id, status, supplementary_submissions, assigned_reviewer_1_id, assigned_reviewer_2_id')
     .ilike('id', appId)
     .maybeSingle();
 
   const targetId = existingApp?.id || appId;
+
+  // Fetch active analysts & existing review workloads for even auto-assignment (Reviewer 1 !== Reviewer 2)
+  let analystPool: AnalystProfile[] = DEFAULT_MRANTI_ANALYSTS;
+  try {
+    const { data: analystRows, error: analystErr } = await client
+      .from('analysts')
+      .select('id, name, email, specialization, active_cases_count, is_active')
+      .order('id', { ascending: true });
+    if (!analystErr && Array.isArray(analystRows) && analystRows.length > 0) {
+      analystPool = analystRows.map((a: any) => ({
+        id: a.id,
+        name: a.name,
+        email: a.email,
+        specialization: a.specialization || 'MRANTI Grant Analyst',
+        activeCasesCount: Number(a.active_cases_count || 0),
+        isActive: a.is_active !== false,
+      }));
+    }
+  } catch {
+    analystPool = DEFAULT_MRANTI_ANALYSTS;
+  }
+
+  const existingValidPair =
+    existingApp?.assigned_reviewer_1_id &&
+    existingApp?.assigned_reviewer_2_id &&
+    existingApp.assigned_reviewer_1_id !== existingApp.assigned_reviewer_2_id;
+
+  let assignedReviewer1Id = existingApp?.assigned_reviewer_1_id || '';
+  let assignedReviewer2Id = existingApp?.assigned_reviewer_2_id || '';
+
+  if (!existingValidPair) {
+    const { data: appReviewerRows } = await client
+      .from('applications')
+      .select('id, assigned_reviewer_1_id, assigned_reviewer_2_id')
+      .neq('id', targetId);
+
+    const balanced = pickBalancedAnalystReviewers(analystPool, appReviewerRows || []);
+    assignedReviewer1Id = balanced.reviewer1Id;
+    assignedReviewer2Id = balanced.reviewer2Id;
+  }
 
   const { error: appErr } = await client.from('applications').upsert(
     {
@@ -382,8 +430,8 @@ async function saveViaSupabaseClient(
       declarations: form1.declarations || {},
       revenue_model: form1.market.revenueModel,
       export_potential: form1.market.exportPotential,
-      assigned_reviewer_1_id: 'rev-01',
-      assigned_reviewer_2_id: 'rev-02',
+      assigned_reviewer_1_id: assignedReviewer1Id || null,
+      assigned_reviewer_2_id: assignedReviewer2Id || null,
       form_data: form1.formData || {},
       supplementary_submissions: existingApp?.supplementary_submissions || [],
       documents: form1.documents || [],
@@ -408,18 +456,55 @@ async function saveViaSupabaseClient(
   }
 
   if (!existingApp) {
-    await client.from('email_notifications').insert({
-      id: `email-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-      application_id: targetId,
-      company_name: form1.company.name,
-      recipient_email: form1.applicant.email,
-      recipient_name: form1.applicant.fullName,
-      recipient_role: 'applicant',
-      subject: `Commercialize Grant Application Received: ${form1.company.name} [${targetId}]`,
-      body: `Application ${targetId} received from Jotform 263282989040060 for ${form1.company.name}.`,
-      template_type: 'SUBMISSION_CONFIRMATION',
-      status: 'delivered',
-    });
+    const r1Obj = analystPool.find((a) => a.id === assignedReviewer1Id);
+    const r2Obj = analystPool.find((a) => a.id === assignedReviewer2Id);
+
+    const notificationsToInsert = [
+      {
+        id: `email-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        application_id: targetId,
+        company_name: form1.company.name,
+        recipient_email: form1.applicant.email,
+        recipient_name: form1.applicant.fullName,
+        recipient_role: 'applicant',
+        subject: `Commercialize Grant Application Received: ${form1.company.name} [${targetId}]`,
+        body: `Application ${targetId} received from Jotform 263282989040060 for ${form1.company.name}.`,
+        template_type: 'SUBMISSION_CONFIRMATION',
+        status: 'delivered',
+      },
+    ];
+
+    if (r1Obj) {
+      notificationsToInsert.push({
+        id: `email-r1-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        application_id: targetId,
+        company_name: form1.company.name,
+        recipient_email: r1Obj.email,
+        recipient_name: r1Obj.name,
+        recipient_role: 'reviewer',
+        subject: `[Auto-Assigned Form 1 Review] Reviewer 1: ${form1.company.name} (${targetId})`,
+        body: `Dear ${r1Obj.name}, you have been evenly assigned as Reviewer 1 for Form 1 review of ${targetId} (${form1.company.name}).`,
+        template_type: 'REVIEWER_ASSIGNMENT',
+        status: 'delivered',
+      });
+    }
+
+    if (r2Obj && r2Obj.id !== r1Obj?.id) {
+      notificationsToInsert.push({
+        id: `email-r2-${Date.now() + 1}-${Math.floor(Math.random() * 1000)}`,
+        application_id: targetId,
+        company_name: form1.company.name,
+        recipient_email: r2Obj.email,
+        recipient_name: r2Obj.name,
+        recipient_role: 'reviewer',
+        subject: `[Auto-Assigned Form 1 Review] Reviewer 2: ${form1.company.name} (${targetId})`,
+        body: `Dear ${r2Obj.name}, you have been evenly assigned as Reviewer 2 for Form 1 review of ${targetId} (${form1.company.name}).`,
+        template_type: 'REVIEWER_ASSIGNMENT',
+        status: 'delivered',
+      });
+    }
+
+    await client.from('email_notifications').insert(notificationsToInsert);
   }
 
   return {
@@ -428,6 +513,8 @@ async function saveViaSupabaseClient(
     companyName: form1.company.name,
     productName: form1.technology.productName,
     documentsCount: form1.documents?.length || 0,
+    assignedReviewer1Id,
+    assignedReviewer2Id,
   };
 }
 
@@ -441,6 +528,8 @@ async function saveViaDirectPostgres(
   companyName: string;
   productName: string;
   documentsCount: number;
+  assignedReviewer1Id?: string;
+  assignedReviewer2Id?: string;
 }> {
   const pool = getPgPool();
   if (!pool) throw new Error('DATABASE_URL is not configured on server.');
@@ -554,6 +643,45 @@ async function saveViaDirectPostgres(
 
   const companyId = compRes.rows[0].id;
 
+  const existingAppRes = await pool.query(
+    `SELECT id, assigned_reviewer_1_id, assigned_reviewer_2_id
+     FROM applications WHERE LOWER(id) = LOWER($1) LIMIT 1`,
+    [appId]
+  );
+  const existingRow = existingAppRes.rows[0];
+  const targetId = existingRow?.id || appId;
+
+  let pgAnalysts: AnalystProfile[] = DEFAULT_MRANTI_ANALYSTS;
+  try {
+    const aRes = await pool.query(
+      `SELECT id, name, email, specialization, active_cases_count, is_active FROM analysts ORDER BY id ASC`
+    );
+    if (aRes.rows.length > 0) {
+      pgAnalysts = aRes.rows.map((a: any) => ({
+        id: a.id,
+        name: a.name,
+        email: a.email,
+        specialization: a.specialization || 'MRANTI Grant Analyst',
+        activeCasesCount: Number(a.active_cases_count || 0),
+        isActive: a.is_active !== false,
+      }));
+    }
+  } catch {
+    pgAnalysts = DEFAULT_MRANTI_ANALYSTS;
+  }
+
+  let pgReviewer1Id = existingRow?.assigned_reviewer_1_id || '';
+  let pgReviewer2Id = existingRow?.assigned_reviewer_2_id || '';
+  if (!pgReviewer1Id || !pgReviewer2Id || pgReviewer1Id === pgReviewer2Id) {
+    const appLoadRes = await pool.query(
+      `SELECT id, assigned_reviewer_1_id, assigned_reviewer_2_id FROM applications WHERE id <> $1`,
+      [targetId]
+    );
+    const balanced = pickBalancedAnalystReviewers(pgAnalysts, appLoadRes.rows);
+    pgReviewer1Id = balanced.reviewer1Id;
+    pgReviewer2Id = balanced.reviewer2Id;
+  }
+
   await pool.query(
     `INSERT INTO applications (
        id, company_id, submission_source, jotform_submission_id, status,
@@ -568,8 +696,8 @@ async function saveViaDirectPostgres(
        $10,$11,$12,$13,$14,$15,$16,$17,
        $18,$19,$20::jsonb,$21::jsonb,
        $22,$23,$24,$25::jsonb,$26::jsonb,
-       $27::jsonb,$28,$29,'rev-01','rev-02',
-       $30::jsonb,$31::jsonb
+       $27::jsonb,$28,$29,$30,$31,
+       $32::jsonb,$33::jsonb
      )
      ON CONFLICT (id) DO UPDATE SET
        jotform_submission_id = EXCLUDED.jotform_submission_id,
@@ -586,7 +714,7 @@ async function saveViaDirectPostgres(
        documents = EXCLUDED.documents,
        updated_at = NOW()`,
     [
-      appId,
+      targetId,
       companyId,
       form1.jotformSubmissionId || null,
       form1.status,
@@ -615,17 +743,21 @@ async function saveViaDirectPostgres(
       JSON.stringify(form1.declarations || {}),
       form1.market.revenueModel,
       form1.market.exportPotential,
+      pgReviewer1Id || null,
+      pgReviewer2Id || null,
       JSON.stringify(form1.formData || {}),
       JSON.stringify(form1.documents || []),
     ]
   );
 
   return {
-    applicationId: appId,
+    applicationId: targetId,
     isForm2: false,
     companyName: form1.company.name,
     productName: form1.technology.productName,
     documentsCount: form1.documents?.length || 0,
+    assignedReviewer1Id: pgReviewer1Id,
+    assignedReviewer2Id: pgReviewer2Id,
   };
 }
 

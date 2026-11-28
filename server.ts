@@ -4,6 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { handleJotformWebhookNodeRequest } from './server/jotformWebhookHandler.ts';
+import { handleApplicationsAdminRequest } from './server/applicationsAdminHandler.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -24,6 +25,14 @@ async function startServer() {
 
   app.all('/api/jotform-webhook', async (req, res) => {
     await handleJotformWebhookNodeRequest(req, res);
+  });
+
+  app.all('/api/applications', async (req, res) => {
+    await handleApplicationsAdminRequest(req, res);
+  });
+
+  app.post('/api/applications/clear', async (req, res) => {
+    await handleApplicationsAdminRequest(req, res);
   });
 
   if (!isProduction) {

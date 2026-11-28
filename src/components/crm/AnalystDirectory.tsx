@@ -372,7 +372,7 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
                 MRANTI Analysts ({activeCount} {t.activeStatus} · {inactiveCount} {t.inactiveStatus})
               </span>
               <span className="text-[11px] text-slate-500 font-mono block mt-0.5">
-                Table: analysts · Non-destructive status archive (records preserved)
+                Auto-distributes Form 1 reviews (R1 &ne; R2) evenly across all Active analysts
               </span>
             </div>
 
@@ -429,7 +429,12 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
                 ) : (
                   filteredAnalysts.map((analyst) => {
                     const isActive = analyst.isActive !== false;
-                    const assignedCount = applications.filter(
+                    const form1ReviewsCount = applications.filter(
+                      (app) =>
+                        app.assignedReviewers?.[0] === analyst.id ||
+                        app.assignedReviewers?.[1] === analyst.id
+                    ).length;
+                    const dueDiligenceCount = applications.filter(
                       (app) =>
                         app.assignedAnalystId === analyst.id ||
                         app.assignedAnalystName?.toLowerCase() === analyst.name.toLowerCase()
@@ -471,9 +476,20 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
                           </span>
                         </td>
                         <td className="p-3 text-center">
-                          <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono font-bold text-[11px]">
-                            {assignedCount}
-                          </span>
+                          <div className="inline-flex items-center gap-1">
+                            <span
+                              className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 font-mono font-bold text-[11px]"
+                              title="Assigned Form 1 Reviews (Reviewer 1 / Reviewer 2)"
+                            >
+                              {form1ReviewsCount} F1
+                            </span>
+                            <span
+                              className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono font-bold text-[11px]"
+                              title="Assigned Due Diligence Cases"
+                            >
+                              {dueDiligenceCount} DD
+                            </span>
+                          </div>
                         </td>
                         <td className="p-3 text-right">
                           {confirmDeactivateId === analyst.id ? (

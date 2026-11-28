@@ -266,7 +266,7 @@ export const reviews = pgTable('reviews', {
 -- 4. VoltaCell Energy Solutions (Sarawak, HydroFlow Kinetic Turbine)
 -- 5. CardioSense BioMed Diagnostics (KL, AI-ECG 12-Lead Patch, Score: 91%)
 
--- Includes 2 independent reviewers (Dr. Aiman Razak & Ir. Tan Mei Ling)
+-- Includes 2 distinct MRANTI analyst reviewers (Muhammad Hafiz Hamzah & Nur Alya Batrisya Ismail)
 -- and automated composite scoring matching the 75% baseline threshold.`,
   },
 ];

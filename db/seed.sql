@@ -36,8 +36,8 @@ VALUES
     'ASEAN utility operators, civil engineering asset owners, and high-voltage transmission authorities.',
     'TAM: RM 1.4B ASEAN | SAM: RM 320M Malaysia/Indonesia | SOM: RM 45M within 36 months.',
     500000.00, 'Hardware unit sales (RM120k/drone) plus recurring SaaS subscription for anomaly detection platform.', TRUE,
-    'rev-01', 'rev-02', 88.00, TRUE,
-    'ana-01', 'Farah Hanim Mohd (Lead Analyst)', 'Site inspection completed on 12 Oct. Factory pilot certified ISO9001. Reviewing audited accounts for 2024-2025.'
+    'ana-01', 'ana-02', 88.00, TRUE,
+    'ana-01', 'Muhammad Hafiz Hamzah', 'Site inspection completed on 12 Oct. Factory pilot certified ISO9001. Reviewing audited accounts for 2024-2025.'
 ),
 (
     'CRG-2026-0102', 2, 'portal', 'shortlisted',
@@ -48,8 +48,8 @@ VALUES
     'Oil palm plantations, durian commercial estates, and smallholder vegetable collectives across Malaysia & Indonesia.',
     'TAM: RM 950M Malaysia | SAM: RM 280M plantation estates | SOM: RM 28M year 1-2.',
     350000.00, 'Direct B2B bulk distribution through agricultural cooperatives at RM 45/hectare application rate.', TRUE,
-    'rev-01', 'rev-02', 77.50, TRUE,
-    'ana-02', 'Muhammad Danial (Investment Analyst)', 'Passed scoring baseline threshold (77.5% > 75.0%). Scheduled for financial solvency audit.'
+    'ana-03', 'ana-04', 77.50, TRUE,
+    'ana-02', 'Nur Alya Batrisya Ismail', 'Passed scoring baseline threshold (77.5% > 75.0%). Scheduled for financial solvency audit.'
 ),
 (
     'CRG-2026-0103', 3, 'portal', 'scoring_review',
@@ -60,7 +60,7 @@ VALUES
     'Tier-1 automotive component suppliers and battery pack assemblers in Malaysia, Thailand, and Vietnam.',
     'TAM: RM 2.1B Regional EV Supply Chain | SAM: RM 450M | SOM: RM 60M.',
     750000.00, 'Volume chemical coating supply contracts with Tier-1 OEMs under 3-year supply agreements.', TRUE,
-    'rev-01', 'rev-02', NULL, FALSE,
+    'ana-05', 'ana-06', NULL, FALSE,
     NULL, NULL, NULL
 ),
 (
@@ -72,7 +72,7 @@ VALUES
     'Off-grid indigenous communities, rural eco-resorts, and remote agricultural research stations.',
     'TAM: RM 180M East Malaysia | SAM: RM 65M | SOM: RM 12M.',
     280000.00, 'Government rural electrification turnkey contracts and NGO utility procurement grants.', FALSE,
-    NULL, NULL, NULL, FALSE,
+    'ana-01', 'ana-03', NULL, FALSE,
     NULL, NULL, NULL
 ),
 (
@@ -84,8 +84,8 @@ VALUES
     'Private hospital networks, government health clinics (Klinik Kesihatan), and home cardiology rehabilitation clinics.',
     'TAM: RM 820M ASEAN | SAM: RM 210M Malaysia & Singapore | SOM: RM 35M within 24 months.',
     600000.00, 'Per-patient monitoring kit fee (RM 180) + hospital cloud analysis dashboard subscription (RM 1,200/month).', TRUE,
-    'rev-01', 'rev-02', 91.00, TRUE,
-    'ana-01', 'Farah Hanim Mohd (Lead Analyst)', 'Clinical MDA approval validated. Pitch deck ready for Board Commercialization Committee on 24 October.'
+    'ana-02', 'ana-04', 91.00, TRUE,
+    'ana-01', 'Muhammad Hafiz Hamzah', 'Clinical MDA approval validated. Pitch deck ready for Board Commercialization Committee on 24 October.'
 )
 ON CONFLICT (id) DO NOTHING;
 
@@ -98,32 +98,32 @@ INSERT INTO reviews (
 )
 VALUES
 (
-    'CRG-2026-0101', 'rev-01', 'Dr. Aiman Razak', 'Technical Reviewer (Engineering & Robotics)',
+    'CRG-2026-0101', 'ana-01', 'Muhammad Hafiz Hamzah', 'Technical Reviewer (Engineering & Robotics)',
     9, 9, 8, 8, 9, 86.50, 'recommend_shortlist',
     'Clear commercial traction with national grid operator.', 'Robust autonomous navigation system, TRL 7 validated in field.', 'Experienced technical leadership with UAV aerospace background.', 'Prudent budget allocation across sensor upgrades.', 'High impact on national infrastructure resilience.', 'Exemplary project. Recommend immediate progression.'
 ),
 (
-    'CRG-2026-0101', 'rev-02', 'Ir. Tan Mei Ling', 'Commercial Reviewer (Market & Investment)',
+    'CRG-2026-0101', 'ana-02', 'Nur Alya Batrisya Ismail', 'Commercial Reviewer (Market & Investment)',
     9, 9, 9, 9, 9, 89.50, 'recommend_shortlist',
     'Strong market pull with verified letters of intent.', 'Solid defensibility through granted patent.', 'Proven track record of scaling technology companies.', 'Sound financial unit economics.', 'High value job creation for local drone pilots and data analysts.', 'Highly recommended for shortlist and analyst audit.'
 ),
 (
-    'CRG-2026-0102', 'rev-01', 'Dr. Aiman Razak', 'Technical Reviewer (AgriTech & Bio)',
+    'CRG-2026-0102', 'ana-03', 'Badzlan Aiman Khan Beramkhan', 'Technical Reviewer (AgriTech & Bio)',
     8, 8, 7, 7, 8, 76.50, 'recommend_shortlist',
     'Demonstrated demand among smallholders seeking yield boost.', 'Good formulation stability, TRL 8 verified.', 'Strong agronomic expertise.', 'Capex allocation for pelletizing equipment is realistic.', 'Substantial environmental benefit via reduced chemical runoff.', 'Meets technical threshold comfortably.'
 ),
 (
-    'CRG-2026-0102', 'rev-02', 'Ir. Tan Mei Ling', 'Commercial Reviewer (Market & Investment)',
+    'CRG-2026-0102', 'ana-04', 'Suriana Hamzah', 'Commercial Reviewer (Market & Investment)',
     8, 8, 8, 7, 8, 78.50, 'recommend_shortlist',
     'Huge addressable market across Malaysian palm oil estates.', 'Field trial data is convincing.', 'Co-founders have deep relationships with agricultural cooperatives.', 'Financial projections are modest and achievable.', 'Supports National Agrofood Policy 2021-2030.', 'Score surpasses 75% baseline. Recommend analyst review.'
 ),
 (
-    'CRG-2026-0105', 'rev-01', 'Dr. Aiman Razak', 'Technical Reviewer (MedTech & BioMed)',
+    'CRG-2026-0105', 'ana-02', 'Nur Alya Batrisya Ismail', 'Technical Reviewer (MedTech & BioMed)',
     9, 9, 9, 9, 9, 90.00, 'recommend_shortlist',
     'Crucial medical necessity for remote cardiac screening.', 'MDA Class B registration is a decisive competitive barrier.', 'Experienced cardiology advisors and biomedical engineers.', 'Financial model shows clear route to profitability.', 'Direct socio-economic impact in rural healthcare delivery.', 'Outstanding candidate for grant award.'
 ),
 (
-    'CRG-2026-0105', 'rev-02', 'Ir. Tan Mei Ling', 'Commercial Reviewer (Market & Investment)',
+    'CRG-2026-0105', 'ana-04', 'Suriana Hamzah', 'Commercial Reviewer (Market & Investment)',
     9, 9, 9, 9, 10, 92.00, 'recommend_shortlist',
     'Verified export interest in Singapore and Indonesia hospitals.', 'Medical device regulatory moats protect market share.', 'Exceptional executive team.', 'High gross margins (>65%) on disposable patches.', 'Reduces public hospital cardiac bed occupancy.', 'One of the best commercialization proposals evaluated.'
 )

@@ -5,8 +5,9 @@ import {
   IndustrySector,
   AnalystProfile,
 } from '../../types/grant';
-import { MOCK_ANALYSTS, MOCK_REVIEWERS } from '../../data/mockData';
+import { MOCK_ANALYSTS } from '../../data/mockData';
 import { GrantStore } from '../../services/grantStore';
+import { resolveReviewerIdentity } from '../../services/reviewerAssignment';
 import {
   Search,
   Filter,
@@ -348,6 +349,14 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                           ) : (
                             <div className="text-amber-700 flex items-center gap-1">
                               <Clock className="w-3 h-3" /> {t.reviewersProgress}: {app.reviewer1Score ? '1/2' : app.reviewer2Score ? '1/2' : '0/2'}
+                            </div>
+                          )}
+
+                          {app.assignedReviewers?.length >= 2 && (
+                            <div className="text-[10px] text-slate-600 truncate">
+                              R1: {resolveReviewerIdentity(app.assignedReviewers[0], analysts)?.name || app.assignedReviewers[0]}
+                              {' · '}
+                              R2: {resolveReviewerIdentity(app.assignedReviewers[1], analysts)?.name || app.assignedReviewers[1]}
                             </div>
                           )}
 
@@ -1502,9 +1511,18 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                       <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-2xs">
                         <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                           <div>
-                            <span className="font-bold text-slate-900 block text-sm">Reviewer 1 Evaluation</span>
+                            <span className="font-bold text-slate-900 block text-sm">
+                              Reviewer 1 Evaluation
+                              {selectedAppForDetail.assignedReviewers?.[0] &&
+                                ` — ${
+                                  resolveReviewerIdentity(
+                                    selectedAppForDetail.assignedReviewers[0],
+                                    analysts
+                                  )?.name || selectedAppForDetail.assignedReviewers[0]
+                                }`}
+                            </span>
                             <span className="text-[11px] text-slate-500">
-                              {selectedAppForDetail.reviewer1Score?.reviewerRole || 'Technical Evaluator'}
+                              {selectedAppForDetail.reviewer1Score?.reviewerRole || 'Form 1 Analyst Evaluator'}
                             </span>
                           </div>
                           {selectedAppForDetail.reviewer1Score && (
@@ -1586,9 +1604,18 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                       <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-2xs">
                         <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                           <div>
-                            <span className="font-bold text-slate-900 block text-sm">Reviewer 2 Evaluation</span>
+                            <span className="font-bold text-slate-900 block text-sm">
+                              Reviewer 2 Evaluation
+                              {selectedAppForDetail.assignedReviewers?.[1] &&
+                                ` — ${
+                                  resolveReviewerIdentity(
+                                    selectedAppForDetail.assignedReviewers[1],
+                                    analysts
+                                  )?.name || selectedAppForDetail.assignedReviewers[1]
+                                }`}
+                            </span>
                             <span className="text-[11px] text-slate-500">
-                              {selectedAppForDetail.reviewer2Score?.reviewerRole || 'Commercial Evaluator'}
+                              {selectedAppForDetail.reviewer2Score?.reviewerRole || 'Form 1 Analyst Evaluator'}
                             </span>
                           </div>
                           {selectedAppForDetail.reviewer2Score && (

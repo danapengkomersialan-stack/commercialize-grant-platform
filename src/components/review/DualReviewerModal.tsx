@@ -1,10 +1,15 @@
 import React, { useState } from 'react';
-import { GrantApplication, RubricCriteriaScores, ReviewerScore } from '../../types/grant';
-import { MOCK_REVIEWERS } from '../../data/mockData';
-import { calculateWeightedScore, RUBRIC_WEIGHTS } from '../../services/rubricMath';
+import {
+  AnalystProfile,
+  GrantApplication,
+  RubricCriteriaScores,
+} from '../../types/grant';
+import { MOCK_ANALYSTS } from '../../data/mockData';
+import { GrantStore } from '../../services/grantStore';
+import { resolveReviewerIdentity } from '../../services/reviewerAssignment';
+import { calculateWeightedScore } from '../../services/rubricMath';
 import {
   X,
-  Award,
   CheckCircle2,
   AlertTriangle,
   FileText,
@@ -17,10 +22,12 @@ import {
   User,
   DollarSign,
   Globe,
+  RefreshCw,
 } from 'lucide-react';
 
 interface DualReviewerModalProps {
   application: GrantApplication;
+  analysts?: AnalystProfile[];
   baselineThreshold: number;
   onClose: () => void;
   onSubmitReview: (
@@ -126,6 +133,7 @@ const getScoreTier = (score: number) => {
 
 export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
   application,
+  analysts = MOCK_ANALYSTS,
   baselineThreshold,
   onClose,
   onSubmitReview,
@@ -134,9 +142,19 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
   const [activeTab, setActiveTab] = useState<'overview' | 'evaluate' | 'assign'>('evaluate');
   const [selectedReviewerRole, setSelectedReviewerRole] = useState<'r1' | 'r2'>('r1');
 
+  const activeAnalysts = analysts.filter((a) => a.isActive !== false);
+  const selectablePool = activeAnalysts.length >= 2 ? activeAnalysts : analysts;
+
   // Reviewer assignment state
-  const [assignR1, setAssignR1] = useState(application.assignedReviewers[0] || 'rev-01');
-  const [assignR2, setAssignR2] = useState(application.assignedReviewers[1] || 'rev-02');
+  const [assignR1, setAssignR1] = useState(
+    application.assignedReviewers[0] || selectablePool[0]?.id || ''
+  );
+  const [assignR2, setAssignR2] = useState(
+    application.assignedReviewers[1] ||
+      selectablePool.find((a) => a.id !== (application.assignedReviewers[0] || selectablePool[0]?.id))?.id ||
+      ''
+  );
+  const [assignError, setAssignError] = useState<string | null>(null);
 
   const activeReview = application.reviewer1Score;
 
@@ -179,11 +197,27 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
   const currentWeightedScore = calculateWeightedScore(scores);
   const willPassBaseline = currentWeightedScore >= baselineThreshold;
 
-  const currentReviewerId = selectedReviewerRole === 'r1'
-    ? application.assignedReviewers[0]
-    : application.assignedReviewers[1];
+  const r1Identity = resolveReviewerIdentity(
+    application.assignedReviewers[0],
+    analysts
+  );
+  const r2Identity = resolveReviewerIdentity(
+    application.assignedReviewers[1],
+    analysts
+  );
 
-  const currentReviewerObj = MOCK_REVIEWERS.find((r) => r.id === currentReviewerId) || MOCK_REVIEWERS[0];
+  const currentReviewerId =
+    selectedReviewerRole === 'r1'
+      ? application.assignedReviewers[0]
+      : application.assignedReviewers[1];
+
+  const currentReviewerObj =
+    resolveReviewerIdentity(currentReviewerId, analysts) || {
+      id: currentReviewerId || 'ana-01',
+      name: activeAnalysts[0]?.name || 'Assigned Analyst',
+      email: activeAnalysts[0]?.email || '',
+      subtitle: 'MRANTI Grant Analyst',
+    };
 
   const handleSwitchRole = (role: 'r1' | 'r2') => {
     setSelectedReviewerRole(role);
@@ -240,7 +274,23 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
   };
 
   const handleSaveAssignments = () => {
+    if (!assignR1 || !assignR2) {
+      setAssignError('Please select both Reviewer 1 and Reviewer 2.');
+      return;
+    }
+    if (assignR1 === assignR2) {
+      setAssignError('Reviewer 1 and Reviewer 2 cannot be the same analyst.');
+      return;
+    }
+    setAssignError(null);
     onAssignReviewers(application.id, assignR1, assignR2);
+  };
+
+  const handleAutoBalancePair = () => {
+    const [nextR1, nextR2] = GrantStore.getNextBalancedReviewers(application.id);
+    if (nextR1) setAssignR1(nextR1);
+    if (nextR2 && nextR2 !== nextR1) setAssignR2(nextR2);
+    setAssignError(null);
   };
 
   return (
@@ -322,7 +372,7 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
                           : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                       }`}
                     >
-                      Reviewer 1 (Assigned: {MOCK_REVIEWERS.find((r) => r.id === application.assignedReviewers[0])?.name || 'Dr. Aiman'})
+                      Reviewer 1 (Assigned: {r1Identity?.name || 'Unassigned'})
                       {application.reviewer1Score && ' ✓'}
                     </button>
                     <button
@@ -334,7 +384,7 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
                           : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                       }`}
                     >
-                      Reviewer 2 (Assigned: {MOCK_REVIEWERS.find((r) => r.id === application.assignedReviewers[1])?.name || 'Ir. Tan'})
+                      Reviewer 2 (Assigned: {r2Identity?.name || 'Unassigned'})
                       {application.reviewer2Score && ' ✓'}
                     </button>
                   </div>
@@ -530,7 +580,7 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
                       Evaluator Identity:
                     </label>
                     <div className="text-xs font-medium text-slate-800 p-2 border border-slate-200 rounded bg-slate-50">
-                      {currentReviewerObj.name} ({currentReviewerObj.organization})
+                      {currentReviewerObj.name} ({currentReviewerObj.subtitle})
                     </div>
                   </div>
                 </div>
@@ -737,50 +787,107 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
 
           {activeTab === 'assign' && (
             <div className="space-y-5">
-              <div className="bg-sky-50 border border-sky-200 p-4 rounded-lg text-xs text-sky-900 leading-relaxed">
-                <strong>Grant Governance Rule:</strong> Each commercialization grant application must be evaluated by two independent accredited reviewers (one technical specialist and one commercial/market specialist). When you save assignments, automatic email invitations will be queued and sent to both reviewers.
+              <div className="bg-sky-50 border border-sky-200 p-4 rounded-lg text-xs text-sky-900 leading-relaxed flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <strong>Auto-Balanced Review Rule:</strong> New submissions are evenly distributed across all <strong>Active Analysts</strong> (including future additions). <strong>Reviewer 1 and Reviewer 2 cannot be the same person.</strong>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAutoBalancePair}
+                  className="px-3 py-1.5 text-xs font-semibold text-sky-900 bg-white hover:bg-sky-100 border border-sky-300 rounded-md inline-flex items-center gap-1.5 shrink-0"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Auto-Balance Pair
+                </button>
               </div>
+
+              {(assignError || assignR1 === assignR2) && (
+                <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{assignError || 'Reviewer 1 and Reviewer 2 cannot be the same person.'}</span>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="p-4 border border-slate-200 rounded-lg bg-white space-y-3">
                   <div className="flex items-center gap-2 text-slate-900 font-bold text-sm">
                     <UserCheck className="w-4 h-4 text-sky-600" />
-                    Reviewer 1 (Technical Lead)
+                    Reviewer 1 (Analyst Evaluator)
                   </div>
                   <select
                     value={assignR1}
-                    onChange={(e) => setAssignR1(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setAssignR1(next);
+                      setAssignError(next === assignR2 ? 'Reviewer 1 and Reviewer 2 cannot be the same person.' : null);
+                    }}
                     className="w-full text-xs border border-slate-200 rounded-md p-2 bg-slate-50 text-slate-800 font-medium"
                   >
-                    {MOCK_REVIEWERS.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name} ({r.organization})
-                      </option>
-                    ))}
+                    {(() => {
+                      const currentR1Extra =
+                        assignR1 && !selectablePool.some((a) => a.id === assignR1)
+                          ? resolveReviewerIdentity(assignR1, analysts)
+                          : undefined;
+                      return (
+                        <>
+                          {currentR1Extra && (
+                            <option value={currentR1Extra.id}>
+                              {currentR1Extra.name} ({currentR1Extra.subtitle})
+                            </option>
+                          )}
+                          {selectablePool.map((a) => (
+                            <option key={a.id} value={a.id} disabled={a.id === assignR2}>
+                              {a.name} ({a.email})
+                              {a.id === assignR2 ? ' — Assigned as Reviewer 2' : ''}
+                            </option>
+                          ))}
+                        </>
+                      );
+                    })()}
                   </select>
                   <p className="text-[11px] text-slate-500">
-                    Responsible for TRL validation, engineering feasibility, and IP strength.
+                    Responsible for Form 1 review: TRL validation, engineering feasibility, and IP assessment.
                   </p>
                 </div>
 
                 <div className="p-4 border border-slate-200 rounded-lg bg-white space-y-3">
                   <div className="flex items-center gap-2 text-slate-900 font-bold text-sm">
                     <ShieldCheck className="w-4 h-4 text-indigo-600" />
-                    Reviewer 2 (Market & Commercial Lead)
+                    Reviewer 2 (Analyst Evaluator)
                   </div>
                   <select
                     value={assignR2}
-                    onChange={(e) => setAssignR2(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setAssignR2(next);
+                      setAssignError(next === assignR1 ? 'Reviewer 1 and Reviewer 2 cannot be the same person.' : null);
+                    }}
                     className="w-full text-xs border border-slate-200 rounded-md p-2 bg-slate-50 text-slate-800 font-medium"
                   >
-                    {MOCK_REVIEWERS.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name} ({r.organization})
-                      </option>
-                    ))}
+                    {(() => {
+                      const currentR2Extra =
+                        assignR2 && !selectablePool.some((a) => a.id === assignR2)
+                          ? resolveReviewerIdentity(assignR2, analysts)
+                          : undefined;
+                      return (
+                        <>
+                          {currentR2Extra && (
+                            <option value={currentR2Extra.id}>
+                              {currentR2Extra.name} ({currentR2Extra.subtitle})
+                            </option>
+                          )}
+                          {selectablePool.map((a) => (
+                            <option key={a.id} value={a.id} disabled={a.id === assignR1}>
+                              {a.name} ({a.email})
+                              {a.id === assignR1 ? ' — Assigned as Reviewer 1' : ''}
+                            </option>
+                          ))}
+                        </>
+                      );
+                    })()}
                   </select>
                   <p className="text-[11px] text-slate-500">
-                    Responsible for commercialization traction, pricing model, and export readiness.
+                    Responsible for Form 1 review: commercial readiness (CRL), budget justification, and market potential.
                   </p>
                 </div>
               </div>
@@ -789,7 +896,8 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
                 <button
                   type="button"
                   onClick={handleSaveAssignments}
-                  className="px-5 py-2 text-xs font-semibold text-white bg-sky-700 hover:bg-sky-800 rounded-lg shadow-sm flex items-center gap-1.5 transition-colors"
+                  disabled={!assignR1 || !assignR2 || assignR1 === assignR2}
+                  className="px-5 py-2 text-xs font-semibold text-white bg-sky-700 hover:bg-sky-800 rounded-lg shadow-sm flex items-center gap-1.5 transition-colors disabled:opacity-50"
                 >
                   <Send className="w-3.5 h-3.5" />
                   Save Assignments & Dispatch Reviewer Invitation Emails
