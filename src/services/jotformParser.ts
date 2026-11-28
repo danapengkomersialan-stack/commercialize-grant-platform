@@ -212,26 +212,58 @@ export function buildForm1ApplicationInput(
     return fallback;
   };
 
+  const detectMimeType = (fileName: string): string => {
+    const lower = fileName.toLowerCase();
+    if (lower.endsWith('.xlsx')) return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    if (lower.endsWith('.xls')) return 'application/vnd.ms-excel';
+    if (lower.endsWith('.docx')) return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    if (lower.endsWith('.doc')) return 'application/msword';
+    if (lower.endsWith('.pptx')) return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+    return 'application/pdf';
+  };
+
   const extractUploadDocs = (
     val: any,
     section: DocumentAttachment['section'],
     defaultPrefix: string
   ): DocumentAttachment[] => {
     if (!val) return [];
-    const urls = Array.isArray(val) ? val : [val];
-    return urls
+    let rawItems: unknown[] = [];
+    if (Array.isArray(val)) {
+      rawItems = val;
+    } else if (typeof val === 'string') {
+      const trimmed = val.trim();
+      if (trimmed.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          rawItems = Array.isArray(parsed) ? parsed : [val];
+        } catch {
+          rawItems = [val];
+        }
+      } else {
+        rawItems = [val];
+      }
+    } else {
+      rawItems = [val];
+    }
+
+    return rawItems
       .map((u) => sanitizeHttpUrl(u))
       .filter((u): u is string => Boolean(u))
       .map((url, idx) => {
-        const rawName = decodeURIComponent(
-          url.split('/').pop() || `${defaultPrefix}_${idx + 1}.pdf`
-        );
+        const rawSegment = url.split('/').pop() || `${defaultPrefix}_${idx + 1}.pdf`;
+        let rawName = rawSegment;
+        try {
+          rawName = decodeURIComponent(rawSegment);
+        } catch {
+          rawName = rawSegment;
+        }
         return {
           id: `jf-doc-${Date.now()}-${Math.floor(Math.random() * 10000)}-${idx}`,
           name: rawName,
-          type: rawName.toLowerCase().endsWith('.xlsx')
-            ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-            : 'application/pdf',
+          type: detectMimeType(rawName),
           size: 'Uploaded via Jotform',
           section,
           url,
@@ -520,17 +552,44 @@ export function buildForm1ApplicationInput(
     declarationDate,
   };
 
-  const uploadedDocs: DocumentAttachment[] = [
-    ...extractUploadDocs(rawAnswers.q53_dokumenSokongan, 'TRL (Section C)', 'TRL_Bukti_Sokongan'),
-    ...extractUploadDocs(rawAnswers.q61_dokumenSokongan61, 'CRL (Section D)', 'CRL_Bukti_Pasaran'),
+  const rawUploadedDocs: DocumentAttachment[] = [
     ...extractUploadDocs(
-      rawAnswers.q81_copSyarikat,
+      rawAnswers.q53_dokumenSokongan || rawAnswers.dokumenSokongan || payload?.q53_dokumenSokongan || payload?.dokumenSokongan,
+      'TRL (Section C)',
+      'TRL_Bukti_Sokongan'
+    ),
+    ...extractUploadDocs(
+      rawAnswers.q61_dokumenSokongan61 || rawAnswers.dokumenSokongan61 || payload?.q61_dokumenSokongan61 || payload?.dokumenSokongan61,
+      'CRL (Section D)',
+      'CRL_Bukti_Pasaran'
+    ),
+    ...extractUploadDocs(
+      rawAnswers.q81_copSyarikat || rawAnswers.copSyarikat || payload?.q81_copSyarikat || payload?.copSyarikat,
       'Company Stamp (Section G)',
       'Cop_Syarikat_Kebenaran'
     ),
-    ...extractUploadDocs(rawAnswers.attachment_pitch_deck, 'General', 'Jotform_PitchDeck'),
-    ...extractUploadDocs(rawAnswers.attachment_ssm, 'General', 'Jotform_SSM'),
+    ...extractUploadDocs(rawAnswers.attachment_pitch_deck || payload?.attachment_pitch_deck, 'General', 'Jotform_PitchDeck'),
+    ...extractUploadDocs(rawAnswers.attachment_ssm || payload?.attachment_ssm, 'General', 'Jotform_SSM'),
   ];
+
+  // Fallback scan for any additional Jotform /uploads/ URLs in other fields
+  const seenUrls = new Set(rawUploadedDocs.map((d) => d.url).filter(Boolean));
+  for (const [key, val] of Object.entries({ ...payload, ...rawAnswers })) {
+    if (key === 'temp_upload' || key === 'uploadServerUrl' || key === 'rawRequest') continue;
+    const candidates = Array.isArray(val) ? val : typeof val === 'string' ? [val] : [];
+    for (const item of candidates) {
+      const safeUrl = sanitizeHttpUrl(item);
+      if (safeUrl && /jotform\.com\/uploads\//i.test(safeUrl) && !seenUrls.has(safeUrl)) {
+        seenUrls.add(safeUrl);
+        rawUploadedDocs.push(...extractUploadDocs(safeUrl, 'General', key));
+      }
+    }
+  }
+
+  const uploadedDocs: DocumentAttachment[] = rawUploadedDocs.filter((doc, idx, arr) => {
+    if (!doc.url) return true;
+    return arr.findIndex((other) => other.url === doc.url) === idx;
+  });
 
   const turnover = parseNumber(rawAnswers.annual_turnover || rawAnswers.turnover, 850000);
   let tier: TurnoverTier = '< RM500K';
