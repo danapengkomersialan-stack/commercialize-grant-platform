@@ -179,7 +179,7 @@ export interface DocumentAttachment {
   name: string;
   type: string;
   size: string;
-  section?: 'TRL (Section C)' | 'CRL (Section D)' | 'Company Stamp (Section F)' | 'General';
+  section?: 'TRL (Section C)' | 'CRL (Section D)' | 'Company Stamp (Section G)' | 'Company Stamp (Section F)' | 'General';
   url?: string;
   uploadedAt: string;
 }
@@ -229,7 +229,7 @@ export interface GrantApplication {
   technology: ProductionTechInfo;
   market: MarketInfo;
   documents: DocumentAttachment[];
-  declarations?: Form1Declarations; // Section F
+  declarations?: Form1Declarations; // Section G
   assignedReviewers: [string, string]; // [reviewer1Id, reviewer2Id]
   reviewer1Score?: ReviewerScore;
   reviewer2Score?: ReviewerScore;
@@ -286,4 +286,6 @@ export interface AnalystProfile {
   email: string;
   specialization: string;
   activeCasesCount: number;
+  isActive: boolean;
+  createdAt?: string;
 }

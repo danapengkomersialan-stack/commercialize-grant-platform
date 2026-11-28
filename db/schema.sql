@@ -155,6 +155,17 @@ CREATE TABLE IF NOT EXISTS application_documents (
     uploaded_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
+-- 7. Grant Analysts Directory Table
+CREATE TABLE IF NOT EXISTS analysts (
+    id VARCHAR(50) PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    specialization VARCHAR(255) DEFAULT 'Commercial & Technical Due Diligence',
+    active_cases_count INTEGER DEFAULT 0 NOT NULL,
+    is_active BOOLEAN DEFAULT TRUE NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
 -- Indexes for Fast Query Performance
 CREATE INDEX IF NOT EXISTS idx_applications_status ON applications(status);
 CREATE INDEX IF NOT EXISTS idx_companies_sector ON companies(sector);
@@ -162,6 +173,7 @@ CREATE INDEX IF NOT EXISTS idx_companies_state ON companies(state);
 CREATE INDEX IF NOT EXISTS idx_reviews_application_id ON reviews(application_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_application_id ON email_notifications(application_id);
 CREATE INDEX IF NOT EXISTS idx_docs_application_id ON application_documents(application_id);
+CREATE INDEX IF NOT EXISTS idx_analysts_email ON analysts(email);
 
 -- Insert Default Global Baseline Settings
 INSERT INTO grant_settings (key, baseline_threshold) 
@@ -179,6 +191,7 @@ ALTER TABLE reviews ENABLE ROW LEVEL SECURITY;
 ALTER TABLE email_notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE grant_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE application_documents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE analysts ENABLE ROW LEVEL SECURITY;
 
 -- Permissive access policies for public/service access
 DO $$ 
@@ -205,6 +218,10 @@ BEGIN
 
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'application_documents' AND policyname = 'Allow all access to application_documents') THEN
         CREATE POLICY "Allow all access to application_documents" ON application_documents FOR ALL USING (true) WITH CHECK (true);
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'analysts' AND policyname = 'Allow all access to analysts') THEN
+        CREATE POLICY "Allow all access to analysts" ON analysts FOR ALL USING (true) WITH CHECK (true);
     END IF;
 END $$;
 
@@ -243,3 +260,16 @@ ALTER TABLE reviews ADD COLUMN IF NOT EXISTS remarks_team_capability TEXT;
 ALTER TABLE reviews ADD COLUMN IF NOT EXISTS remarks_financial_soundness TEXT;
 ALTER TABLE reviews ADD COLUMN IF NOT EXISTS remarks_ecosystem_impact TEXT;
 ALTER TABLE reviews ADD COLUMN IF NOT EXISTS general_remarks TEXT;
+
+ALTER TABLE analysts ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE NOT NULL;
+
+-- Seed 6 MRANTI Analysts safely
+INSERT INTO analysts (id, name, email, specialization, active_cases_count)
+VALUES
+    ('ana-01', 'Muhammad Hafiz Hamzah', 'muhammadhafiz.h@mranti.my', 'Commercial & Technical Due Diligence', 2),
+    ('ana-02', 'Nur Alya Batrisya Ismail', 'alya@mranti.my', 'Financial Modeling & Commercialization Readiness', 1),
+    ('ana-03', 'Badzlan Aiman Khan Beramkhan', 'badzlan.khan@mranti.my', 'Deep Tech & Industry Validation', 0),
+    ('ana-04', 'Suriana Hamzah', 'rossuriana@mranti.my', 'Grant Governance & IP Commercialization', 0),
+    ('ana-05', 'Sharienna Sharman', 'sharienna@mranti.my', 'Market Expansion & Enterprise Partnerships', 0),
+    ('ana-06', 'Muhammad Zulfikri bin Darus', 'zulfikri@mranti.my', 'Capex Audit & Operational Verification', 0)
+ON CONFLICT (email) DO NOTHING;

@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { GrantStore } from './services/grantStore';
-import { GrantApplication, EmailNotification, GrantStatus } from './types/grant';
+import { GrantApplication, EmailNotification, GrantStatus, AnalystProfile } from './types/grant';
 import { GrantCRM } from './components/crm/GrantCRM';
+import { AnalystDirectory } from './components/crm/AnalystDirectory';
 import { TreemapChart } from './components/dashboard/TreemapChart';
 import { ApplicantPortal } from './components/applicant/ApplicantPortal';
 import { EmailCenter } from './components/email/EmailCenter';
@@ -23,14 +24,17 @@ import {
   CheckCircle2,
   HelpCircle,
   Database,
+  Languages,
 } from 'lucide-react';
+import { AppLanguage, UI_COPY } from './constants/i18n';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<
-    'crm' | 'treemap' | 'applicant' | 'email' | 'jotform' | 'docs'
+    'crm' | 'treemap' | 'analysts' | 'applicant' | 'email' | 'jotform' | 'docs'
   >('crm');
 
   const [applications, setApplications] = useState<GrantApplication[]>([]);
+  const [analysts, setAnalysts] = useState<AnalystProfile[]>([]);
   const [notifications, setNotifications] = useState<EmailNotification[]>([]);
   const [baselineThreshold, setBaselineThreshold] = useState<number>(75.0);
 
@@ -39,6 +43,18 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [preselectedEmailApp, setPreselectedEmailApp] = useState<GrantApplication | null>(null);
   const [showDbModal, setShowDbModal] = useState<boolean>(false);
+  const [isSyncingDb, setIsSyncingDb] = useState<boolean>(false);
+  const [lang, setLang] = useState<AppLanguage>(() => {
+    const saved = typeof window !== 'undefined' ? localStorage.getItem('grant_ui_lang') : null;
+    return saved === 'ms' ? 'ms' : 'en';
+  });
+
+  const handleToggleLang = (next: AppLanguage) => {
+    setLang(next);
+    localStorage.setItem('grant_ui_lang', next);
+  };
+
+  const t = UI_COPY[lang];
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -47,12 +63,47 @@ export default function App() {
 
   const reloadData = () => {
     setApplications(GrantStore.getApplications());
+    setAnalysts(GrantStore.getAnalysts());
     setNotifications(GrantStore.getNotifications());
     setBaselineThreshold(GrantStore.getBaselineThreshold());
   };
 
+  const handleSyncFromSupabase = async (showFeedback = false) => {
+    setIsSyncingDb(true);
+    try {
+      const [appRes, analystRes] = await Promise.all([
+        GrantStore.syncApplicationsFromSupabase(),
+        GrantStore.syncAnalystsFromSupabase(),
+      ]);
+      setApplications(appRes.applications);
+      setNotifications(appRes.notifications);
+      setBaselineThreshold(appRes.baselineThreshold);
+      setAnalysts(analystRes.analysts);
+
+      if (showFeedback) {
+        if (!isSupabaseConfigured()) {
+          showToast('Supabase env vars not set in browser. Click "DB / Env" to check setup.');
+        } else if (appRes.error) {
+          showToast(`Supabase sync warning: ${appRes.error}`);
+        } else if (appRes.dbCount > 0) {
+          showToast(
+            `Synced ${appRes.dbCount} application${appRes.dbCount === 1 ? '' : 's'} & ${analystRes.analysts.length} analysts from Supabase.`
+          );
+        } else {
+          showToast(
+            `Supabase connected (0 applications in DB yet). ${analystRes.analysts.length} analysts synced.`
+          );
+        }
+      }
+      return appRes;
+    } finally {
+      setIsSyncingDb(false);
+    }
+  };
+
   useEffect(() => {
     reloadData();
+    void handleSyncFromSupabase(false);
   }, []);
 
   const handleCreateApplication = (appData: any) => {
@@ -88,6 +139,63 @@ export default function App() {
     GrantStore.assignAnalyst(appId, analystId);
     reloadData();
     showToast(`Analyst assigned for application ${appId}. Due diligence phase started.`);
+  };
+
+  const handleAddAnalyst = async (input: {
+    name: string;
+    email: string;
+    specialization?: string;
+  }) => {
+    const res = await GrantStore.createAnalyst(input);
+    setAnalysts(res.analysts);
+    if (res.analyst) {
+      showToast(
+        res.syncedToSupabase
+          ? `Analyst ${res.analyst.name} added & saved to Supabase!`
+          : `Analyst ${res.analyst.name} added to CRM.`
+      );
+    }
+    return res;
+  };
+
+  const handleUpdateAnalyst = async (
+    id: string,
+    updates: { name: string; email: string; specialization?: string; isActive?: boolean }
+  ) => {
+    const res = await GrantStore.updateAnalyst(id, updates);
+    setAnalysts(res.analysts);
+    setApplications(GrantStore.getApplications());
+    if (res.analyst && !res.error) {
+      showToast(
+        res.syncedToSupabase
+          ? `Analyst ${res.analyst.name} updated in Supabase & CRM.`
+          : `Analyst ${res.analyst.name} updated in CRM.`
+      );
+    }
+    return res;
+  };
+
+  const handleToggleAnalystStatus = async (id: string, isActive: boolean) => {
+    const res = await GrantStore.setAnalystStatus(id, isActive);
+    setAnalysts(res.analysts);
+    if (res.analyst && !res.error) {
+      const label = isActive ? 'Active' : 'Inactive';
+      showToast(
+        res.syncedToSupabase
+          ? `${res.analyst.name} set to ${label} in Supabase (data preserved).`
+          : `${res.analyst.name} set to ${label} (data preserved).`
+      );
+    }
+    return res;
+  };
+
+  const handleSyncAnalysts = async () => {
+    const res = await GrantStore.syncAnalystsFromSupabase();
+    setAnalysts(res.analysts);
+    if (res.syncedFromDb) {
+      showToast(`Synced ${res.analysts.length} analysts from Supabase.`);
+    }
+    return res;
   };
 
   const handleUpdateStatus = (appId: string, status: GrantStatus) => {
@@ -171,7 +279,7 @@ export default function App() {
                 activeTab === 'crm' ? 'text-sky-700 border-b-2 border-sky-600 font-bold' : ''
               }`}
             >
-              Pipeline & CRM
+              {t.nav.crm}
             </button>
             <button
               onClick={() => setActiveTab('treemap')}
@@ -179,7 +287,15 @@ export default function App() {
                 activeTab === 'treemap' ? 'text-sky-700 border-b-2 border-sky-600 font-bold' : ''
               }`}
             >
-              Treemap Analytics
+              {t.nav.treemap}
+            </button>
+            <button
+              onClick={() => setActiveTab('analysts')}
+              className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 pb-1 ${
+                activeTab === 'analysts' ? 'text-sky-700 border-b-2 border-sky-600 font-bold' : ''
+              }`}
+            >
+              {t.nav.analysts} ({analysts.filter((a) => a.isActive !== false).length})
             </button>
             <button
               onClick={() => setActiveTab('applicant')}
@@ -187,7 +303,7 @@ export default function App() {
                 activeTab === 'applicant' ? 'text-sky-700 border-b-2 border-sky-600 font-bold' : ''
               }`}
             >
-              Applicant Portal
+              {t.nav.applicant}
             </button>
             <button
               onClick={() => setActiveTab('email')}
@@ -195,7 +311,7 @@ export default function App() {
                 activeTab === 'email' ? 'text-sky-700 border-b-2 border-sky-600 font-bold' : ''
               }`}
             >
-              Email Alerts ({notifications.length})
+              {t.nav.email} ({notifications.length})
             </button>
             <button
               onClick={() => setActiveTab('jotform')}
@@ -203,7 +319,7 @@ export default function App() {
                 activeTab === 'jotform' ? 'text-sky-700 border-b-2 border-sky-600 font-bold' : ''
               }`}
             >
-              Jotform Sync
+              {t.nav.jotform}
             </button>
             <button
               onClick={() => setActiveTab('docs')}
@@ -211,12 +327,38 @@ export default function App() {
                 activeTab === 'docs' ? 'text-sky-700 border-b-2 border-sky-600 font-bold' : ''
               }`}
             >
-              Team Docs (.md)
+              {t.nav.docs}
             </button>
           </nav>
 
           {/* Zone 3: Primary Action & Utilities */}
           <div className="flex items-center gap-2 shrink-0">
+            {/* Language Switcher (EN / BM) */}
+            <div
+              className="flex items-center bg-slate-100 border border-slate-200 rounded-lg p-0.5 text-[11px] font-bold"
+              title="Switch UI Language (English / Bahasa Melayu)"
+            >
+              <Languages className="w-3.5 h-3.5 text-slate-500 ml-1.5 mr-1 hidden sm:block" />
+              <button
+                type="button"
+                onClick={() => handleToggleLang('en')}
+                className={`px-2 py-1 rounded-md transition-all ${
+                  lang === 'en' ? 'bg-white text-sky-800 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleLang('ms')}
+                className={`px-2 py-1 rounded-md transition-all ${
+                  lang === 'ms' ? 'bg-white text-sky-800 shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                BM
+              </button>
+            </div>
+
             <button
               type="button"
               onClick={() => setShowDbModal(true)}
@@ -269,6 +411,7 @@ export default function App() {
         {[
           { key: 'crm', label: 'Pipeline' },
           { key: 'treemap', label: 'Treemap' },
+          { key: 'analysts', label: 'Analysts' },
           { key: 'applicant', label: 'Applicant' },
           { key: 'email', label: 'Emails' },
           { key: 'jotform', label: 'Jotform' },
@@ -291,6 +434,7 @@ export default function App() {
         {activeTab === 'crm' && (
           <GrantCRM
             applications={applications}
+            analysts={analysts}
             baselineThreshold={baselineThreshold}
             onUpdateBaseline={handleUpdateBaseline}
             onOpenReviewModal={(app) => setReviewingApp(app)}
@@ -301,6 +445,9 @@ export default function App() {
               setActiveTab('email');
             }}
             onDataRefresh={reloadData}
+            onSyncFromSupabase={() => handleSyncFromSupabase(true)}
+            isSyncingDb={isSyncingDb}
+            lang={lang}
           />
         )}
 
@@ -310,6 +457,19 @@ export default function App() {
             onSelectApplication={(app) => {
               setReviewingApp(app);
             }}
+          />
+        )}
+
+        {activeTab === 'analysts' && (
+          <AnalystDirectory
+            applications={applications}
+            analysts={analysts}
+            onAddAnalyst={handleAddAnalyst}
+            onUpdateAnalyst={handleUpdateAnalyst}
+            onToggleAnalystStatus={handleToggleAnalystStatus}
+            onSyncAnalysts={handleSyncAnalysts}
+            onOpenDbModal={() => setShowDbModal(true)}
+            lang={lang}
           />
         )}
 
@@ -332,9 +492,10 @@ export default function App() {
         {activeTab === 'jotform' && (
           <JotformHub
             onProcessWebhook={handleProcessJotform}
-            onViewApplication={(app) => {
+            onViewApplication={() => {
               setActiveTab('crm');
             }}
+            onSyncFromSupabase={() => handleSyncFromSupabase(false)}
           />
         )}
 
@@ -355,7 +516,10 @@ export default function App() {
       {/* Supabase Environment & Connectivity Modal */}
       <DatabaseConfigModal
         isOpen={showDbModal}
-        onClose={() => setShowDbModal(false)}
+        onClose={() => {
+          setShowDbModal(false);
+          void handleSyncFromSupabase(true);
+        }}
       />
 
       {/* Clean Institutional Footer */}

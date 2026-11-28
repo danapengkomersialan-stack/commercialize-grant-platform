@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { GrantApplication } from '../../types/grant';
 import {
   JOTFORM_FORM_1_ID,
@@ -15,11 +15,15 @@ import {
   ArrowRight,
   Paperclip,
   AlertCircle,
+  Send,
+  RefreshCw,
+  Server,
 } from 'lucide-react';
 
 interface JotformHubProps {
   onProcessWebhook: (payload: any) => GrantApplication;
   onViewApplication: (app: GrantApplication) => void;
+  onSyncFromSupabase?: () => Promise<any> | void;
 }
 
 const FORM_1_INTAKE_PAYLOAD = {
@@ -27,6 +31,7 @@ const FORM_1_INTAKE_PAYLOAD = {
   formID: JOTFORM_FORM_1_ID,
   ip: '175.143.28.19',
   rawRequest: {
+    applicationId: 'DP-2026-849201',
     q5_namaPermohon: 'Dr. Raymond Tan Choo Hock',
     q9_namaOrganisasi: 'NanoCarbon Membrane Systems Sdn Bhd',
     q10_jawatan: 'Ketua Pegawai Teknologi (CTO)',
@@ -102,13 +107,94 @@ const FORM_1_INTAKE_PAYLOAD = {
   },
 };
 
+const FORM_1_INTAKE_PAYLOAD_EN = {
+  submissionID: '5982104928109902',
+  formID: JOTFORM_FORM_1_ID,
+  ip: '175.143.28.44',
+  rawRequest: {
+    applicationId: 'DP-2026-849902',
+    q5_namaPermohon: 'Sarah Lim Mei Ling',
+    q9_namaOrganisasi: 'MediPulse Diagnostics Sdn Bhd',
+    q10_jawatan: 'Chief Executive Officer (CEO)',
+    q11_alamatEmel: 'sarah.lim@medipulse.my',
+    q12_nomborTelefon: '+60 17-331 8400',
+    q13_kategoriOrganisasi: 'Startup Company',
+    q14_nomborPendaftaran: '202401012881 (1549012-K)',
+    q15_tarikhPenubuhan: { day: '03', month: '02', year: '2024' },
+    q16_alamatBerdaftar: 'Suite 12-04, Bio-X Centre, Cyberjaya, 63000 Selangor',
+    q17_alamatNegeri: 'Selangor',
+    q18_lamanSesawang: 'https://medipulse.my',
+    q19_industri: 'Medical and Healthcare',
+    q21_statusBumiputera: 'No',
+    q22_adakahAnda: 'Yes',
+    q23_siapakahPemilik: 'MediPulse Diagnostics Sdn Bhd (MyIPO Patent Filed)',
+    q36_kategoriPemegang: {
+      'Malaysian individual shareholders': ['85'],
+      'Foreign individual shareholders': ['15'],
+      'Corporate shareholders': ['0'],
+    },
+    q38_jumlah38: '100',
+    q40_namaPemegang: '',
+    q41_negaraPemerbadanan: 'Malaysia',
+    q42_nomborPendaftaran42: '',
+    q43_peratusanPegangan: '0',
+    q44_adakahPemegang: 'No',
+    q45_adakahSyarikat: 'Yes',
+    q48_adakahPrototaip: 'Yes',
+    q49_diManakah: 'Operational environment',
+    q50_bilakahDemonstrasi: { day: '10', month: '10', year: '2026' },
+    q51_siapakahYang: 'Customers',
+    q52_apakahYang:
+      'Point-of-care sepsis microfluidic diagnostic reader demonstrated across 2 private hospital emergency wards with 96.4% clinical sensitivity.',
+    q53_dokumenSokongan: [
+      'https://files.jotform.com/uploads/MediPulse_TRL7_Clinical_Validation.pdf',
+    ],
+    q54_apakahTahap: 'TRL 7: System prototype demonstration in operational environment',
+    q56_adakahAnda56: 'Yes',
+    q57_adakahPenyelesaian: 'Yes',
+    q58_bilanganBakal: '8',
+    q59_apakahAktiviti: 'Pilot project',
+    q60_apakahHasil:
+      '3 hospital groups completed 60-day bedside trials and requested MDA-certified commercial units for Q2 2027 procurement.',
+    q61_dokumenSokongan61: [
+      'https://files.jotform.com/uploads/MediPulse_Hospital_Pilot_Evaluation.pdf',
+    ],
+    q63_apakahTahap63: 'CRL 7: Extended trials or first pilot sales',
+    q65_kategoriPerbelanjaan: {
+      'Project Development': ['350000', 'GMP cartridge molding & reader firmware hardening', 'Vendor quotes attached'],
+      Commercialization: ['200000', 'Multi-hospital pilot rollout & KOL onboarding', 'Klang Valley & Penang'],
+      'Licensing and Certification': ['180000', 'MDA Class C registration & ISO 13485 audit', 'SIRIM / MDA'],
+      'Graduate Research Assistant (GRA)': ['25000', '1 Biomedical GRA (12 months)', 'UPM'],
+      'Structured Commercialization Accelerator (SCA)': ['15000', 'ASEAN MedTech market access bootcamp', ''],
+      'Innovation Services (IS)': ['10000', 'Freedom-to-operate IP review', 'MyIPO'],
+    },
+    q66_jumlahPembiayaan: '780000',
+    q68_terangkanTeknologi:
+      'MediPulse delivers a rapid 12-minute point-of-care sepsis biomarker cartridge. DP funding is required to complete ISO 13485 manufacturing transfer and MDA regulatory approval.',
+    q69_huraikanJurang:
+      'Commercialization gap lies in cleanroom injection molding tooling and clinical regulatory certification required before hospital tender procurement.',
+    q71_hakUntuk: ['Confirmed'],
+    q72_konflikKepentingan: ['Confirmed'],
+    q73_tuntutanPembiayaan: ['Confirmed'],
+    q74_usahaWajar: ['Confirmed'],
+    q75_pengisytiharanKetepatan: ['Confirmed'],
+    q77_persetujuanPdpa: ['Confirmed'],
+    q78_penandatanganYang: ['Confirmed'],
+    q80_tarikh: { day: '24', month: '11', year: '2026' },
+    q81_copSyarikat: [
+      'https://files.jotform.com/uploads/MediPulse_Company_Stamp.pdf',
+    ],
+    product_name: 'MediPulse 12-Minute Sepsis Point-of-Care Cartridge',
+  },
+};
+
 const FORM_2_DUE_DILIGENCE_PAYLOAD = {
   submissionID: '6019283948102941',
   formID: '24108849201902',
-  application_id: 'CRG-2026-0101',
+  applicationId: 'CRG-2026-0101',
   ip: '175.143.28.19',
   rawRequest: {
-    application_id: 'CRG-2026-0101',
+    applicationId: 'CRG-2026-0101',
     form_title: 'Stage 2 Supplementary Due Diligence (Market Traction & Future Plans)',
     market_traction_summary:
       'Achieved RM 480,000 in early commercial membrane cartridges delivered across 3 semiconductor fabrication cleanrooms in Bayan Lepas, Penang. 100% pilot retention.',
@@ -129,16 +215,58 @@ const FORM_2_DUE_DILIGENCE_PAYLOAD = {
 export const JotformHub: React.FC<JotformHubProps> = ({
   onProcessWebhook,
   onViewApplication,
+  onSyncFromSupabase,
 }) => {
-  const [activeFormPreset, setActiveFormPreset] = useState<'form1' | 'form2'>('form1');
+  const [activeFormPreset, setActiveFormPreset] = useState<'form1_bm' | 'form1_en' | 'form2'>('form1_bm');
   const [payloadText, setPayloadText] = useState(
     JSON.stringify(FORM_1_INTAKE_PAYLOAD, null, 2)
   );
   const [testResult, setTestResult] = useState<GrantApplication | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [jsonError, setJsonError] = useState<string | null>(null);
+  const [endpointHealth, setEndpointHealth] = useState<{
+    checked: boolean;
+    ready: boolean;
+    storageBackend: string;
+    message: string;
+  }>({
+    checked: false,
+    ready: false,
+    storageBackend: 'checking',
+    message: 'Checking /api/jotform-webhook status...',
+  });
+  const [isSendingLive, setIsSendingLive] = useState(false);
+  const [liveResponse, setLiveResponse] = useState<{
+    ok: boolean;
+    status: number;
+    data: any;
+  } | null>(null);
 
   const webhookEndpointUrl = `${window.location.origin}/api/jotform-webhook`;
+
+  const checkEndpointHealth = async () => {
+    try {
+      const resp = await fetch('/api/jotform-webhook', { method: 'GET' });
+      const data = await resp.json();
+      setEndpointHealth({
+        checked: true,
+        ready: Boolean(data?.ready),
+        storageBackend: data?.storageBackend || 'unknown',
+        message: data?.message || 'Endpoint responded.',
+      });
+    } catch {
+      setEndpointHealth({
+        checked: true,
+        ready: false,
+        storageBackend: 'unreachable',
+        message: 'Could not reach /api/jotform-webhook on this origin.',
+      });
+    }
+  };
+
+  useEffect(() => {
+    void checkEndpointHealth();
+  }, []);
 
   const handleCopyUrl = () => {
     navigator.clipboard.writeText(webhookEndpointUrl);
@@ -148,12 +276,48 @@ export const JotformHub: React.FC<JotformHubProps> = ({
 
   const handleRunSimulator = () => {
     setJsonError(null);
+    setLiveResponse(null);
     try {
       const parsed = JSON.parse(payloadText);
       const app = onProcessWebhook(parsed);
       setTestResult(app);
     } catch (e: any) {
       setJsonError(`Invalid JSON format: ${e.message}`);
+    }
+  };
+
+  const handleSendToLiveEndpoint = async () => {
+    setJsonError(null);
+    setLiveResponse(null);
+    let parsed: any;
+    try {
+      parsed = JSON.parse(payloadText);
+    } catch (e: any) {
+      setJsonError(`Invalid JSON format: ${e.message}`);
+      return;
+    }
+
+    setIsSendingLive(true);
+    try {
+      const resp = await fetch('/api/jotform-webhook', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(parsed),
+      });
+      const data = await resp.json().catch(() => ({ error: 'Non-JSON response received' }));
+      setLiveResponse({ ok: resp.ok, status: resp.status, data });
+
+      if (resp.ok && onSyncFromSupabase) {
+        await onSyncFromSupabase();
+      }
+    } catch (err: unknown) {
+      setLiveResponse({
+        ok: false,
+        status: 0,
+        data: { error: err instanceof Error ? err.message : 'Network error calling /api/jotform-webhook' },
+      });
+    } finally {
+      setIsSendingLive(false);
     }
   };
 
@@ -195,6 +359,30 @@ export const JotformHub: React.FC<JotformHubProps> = ({
             {copiedUrl ? 'Copied!' : 'Copy Endpoint'}
           </button>
         </div>
+
+        {/* Live Endpoint Readiness Strip */}
+        <div
+          className={`w-full mt-1 px-3.5 py-2.5 rounded-lg border text-xs flex flex-wrap items-center justify-between gap-2 ${
+            endpointHealth.ready
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <Server className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              <strong>Live Endpoint Status:</strong> {endpointHealth.message}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void checkEndpointHealth()}
+            className="px-2.5 py-1 rounded bg-white/80 hover:bg-white border border-current/20 text-[11px] font-semibold flex items-center gap-1"
+          >
+            <RefreshCw className="w-3 h-3" />
+            Recheck
+          </button>
+        </div>
       </div>
 
       {/* Multi-Form Linking Architecture Banner */}
@@ -210,94 +398,98 @@ export const JotformHub: React.FC<JotformHubProps> = ({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs pt-1">
-          <div className="p-3 bg-white/10 rounded-lg border border-white/10 space-y-1">
-            <div className="font-bold text-sky-300 flex items-center gap-1.5">
-              <span className="w-4 h-4 rounded-full bg-sky-400 text-slate-900 flex items-center justify-center text-[10px] font-bold">1</span>
-              Form 1: Pra-Saringan
+            <div className="p-3 bg-white/10 rounded-lg border border-white/10 space-y-1">
+              <div className="font-bold text-sky-300 flex items-center gap-1.5">
+                <span className="w-4 h-4 rounded-full bg-sky-400 text-slate-900 flex items-center justify-center text-[10px] font-bold">1</span>
+                Form 1: Pra-Saringan
+              </div>
+              <p className="text-slate-300 text-[11px] leading-relaxed">
+                Applicant submits Sections A–G on Jotform <code>{JOTFORM_FORM_1_ID}</code>. Hidden field <code>applicationId</code> becomes the single Application ID in CRM.
+              </p>
             </div>
-            <p className="text-slate-300 text-[11px] leading-relaxed">
-              Applicant submits Sections A–F on Jotform <code>{JOTFORM_FORM_1_ID}</code>. System issues Ref ID (e.g., <code>CRG-2026-0108</code>).
-            </p>
-          </div>
 
-          <div className="p-3 bg-white/10 rounded-lg border border-white/10 space-y-1">
-            <div className="font-bold text-sky-300 flex items-center gap-1.5">
-              <span className="w-4 h-4 rounded-full bg-sky-400 text-slate-900 flex items-center justify-center text-[10px] font-bold">2</span>
-              Reviewer Scoring
+            <div className="p-3 bg-white/10 rounded-lg border border-white/10 space-y-1">
+              <div className="font-bold text-sky-300 flex items-center gap-1.5">
+                <span className="w-4 h-4 rounded-full bg-sky-400 text-slate-900 flex items-center justify-center text-[10px] font-bold">2</span>
+                Reviewer Scoring
+              </div>
+              <p className="text-slate-300 text-[11px] leading-relaxed">
+                Independent reviewers score TRL/CRL, equity, budget & justification across 5 rubric criteria with comments.
+              </p>
             </div>
-            <p className="text-slate-300 text-[11px] leading-relaxed">
-              Independent reviewers score TRL/CRL, equity, budget & justification across 5 rubric criteria with comments.
-            </p>
-          </div>
 
-          <div className="p-3 bg-white/10 rounded-lg border border-white/10 space-y-1">
-            <div className="font-bold text-sky-300 flex items-center gap-1.5">
-              <span className="w-4 h-4 rounded-full bg-sky-400 text-slate-900 flex items-center justify-center text-[10px] font-bold">3</span>
-              Analyst Form 2
+            <div className="p-3 bg-white/10 rounded-lg border border-white/10 space-y-1">
+              <div className="font-bold text-sky-300 flex items-center gap-1.5">
+                <span className="w-4 h-4 rounded-full bg-sky-400 text-slate-900 flex items-center justify-center text-[10px] font-bold">3</span>
+                Analyst Form 2
+              </div>
+              <p className="text-slate-300 text-[11px] leading-relaxed">
+                Analyst sends prefilled Form 2 link carrying the same <code>?applicationId=...</code>.
+              </p>
             </div>
-            <p className="text-slate-300 text-[11px] leading-relaxed">
-              Analyst sends prefilled Form 2 link with <code>?application_id=CRG-2026-0101</code>.
-            </p>
-          </div>
 
-          <div className="p-3 bg-white/10 rounded-lg border border-white/10 space-y-1">
-            <div className="font-bold text-sky-300 flex items-center gap-1.5">
-              <span className="w-4 h-4 rounded-full bg-sky-400 text-slate-900 flex items-center justify-center text-[10px] font-bold">4</span>
-              Auto Merging
+            <div className="p-3 bg-white/10 rounded-lg border border-white/10 space-y-1">
+              <div className="font-bold text-sky-300 flex items-center gap-1.5">
+                <span className="w-4 h-4 rounded-full bg-sky-400 text-slate-900 flex items-center justify-center text-[10px] font-bold">4</span>
+                Auto Merging
+              </div>
+              <p className="text-slate-300 text-[11px] leading-relaxed">
+                Webhook matches <code>applicationId</code> and merges market traction, future plans & files right into the dossier.
+              </p>
             </div>
-            <p className="text-slate-300 text-[11px] leading-relaxed">
-              Webhook recognizes ID and merges market traction, future plans & files right into the dossier.
-            </p>
           </div>
         </div>
-      </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* SETUP INSTRUCTIONS & FIELD MAPPING */}
-        <div className="lg:col-span-5 space-y-4">
-          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-3 text-xs">
-            <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
-              <Webhook className="w-4 h-4 text-sky-600" />
-              Webhook Configuration (Form {JOTFORM_FORM_1_ID})
-            </h3>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* SETUP INSTRUCTIONS & FIELD MAPPING */}
+          <div className="lg:col-span-5 space-y-4">
+            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-3 text-xs">
+              <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider flex items-center gap-2">
+                <Webhook className="w-4 h-4 text-sky-600" />
+                Webhook Configuration (Form {JOTFORM_FORM_1_ID})
+              </h3>
 
-            <ol className="list-decimal list-inside space-y-2 text-slate-600 leading-relaxed">
-              <li>
-                In Jotform <strong>{JOTFORM_FORM_1_ID}</strong> &amp; Form 2, add Webhook URL: <code>{webhookEndpointUrl}</code>.
-              </li>
-              <li>
-                In <strong>Form 2 (Due Diligence)</strong>, add a <strong>Hidden Field</strong> named <code>application_id</code>.
-              </li>
-              <li>
-                When sending the link to the applicant, prefill it: <br />
-                <code className="text-[10px] bg-slate-100 p-1 rounded block mt-1 text-indigo-700">
-                  https://form.jotform.com/YOUR_FORM_2?application_id=CRG-2026-0101
-                </code>
-              </li>
-              <li>
-                When submitted, the CRM recognizes all Form 1 Sections A–F or links Form 2 directly to the existing Ref ID.
-              </li>
-            </ol>
-          </div>
+              <ol className="list-decimal list-inside space-y-2 text-slate-600 leading-relaxed">
+                <li>
+                  In Jotform <strong>{JOTFORM_FORM_1_ID}</strong> &amp; Form 2, add Webhook URL: <code>{webhookEndpointUrl}</code>.
+                </li>
+                <li>
+                  Form 1's hidden field <code>applicationId</code> (including <code>qXX_applicationId</code>) is automatically saved as the primary <strong>Application ID</strong> in the CRM.
+                </li>
+                <li>
+                  In <strong>Form 2 (Due Diligence)</strong>, keep the matching hidden field named <code>applicationId</code> and prefill it: <br />
+                  <code className="text-[10px] bg-slate-100 p-1 rounded block mt-1 text-indigo-700">
+                    https://form.jotform.com/YOUR_FORM_2?applicationId=DP-2026-849201
+                  </code>
+                </li>
+                <li>
+                  When submitted, Form 1 creates the dossier using its <code>applicationId</code>, and Form 2 links directly to that exact same <code>applicationId</code>.
+                </li>
+              </ol>
+            </div>
 
-          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-3 text-xs">
-            <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-              Form 1 ({JOTFORM_FORM_1_ID}) &amp; Form 2 Field Mapping
-            </h3>
+            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-3 text-xs">
+              <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+                Form 1 ({JOTFORM_FORM_1_ID}) &amp; Form 2 Field Mapping
+              </h3>
 
-            <div className="border border-slate-200 rounded-md overflow-hidden max-h-80 overflow-y-auto">
-              <table className="w-full text-left text-[11px]">
-                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold sticky top-0">
-                  <tr>
-                    <th className="p-2">Jotform Field Key</th>
-                    <th className="p-2">CRM Section &amp; Destination</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-700 font-mono">
-                  <tr>
-                    <td className="p-2 text-sky-700">q5_namaPermohon .. q19_industri</td>
-                    <td className="p-2 text-slate-900 font-sans">Sec A: Pemohon, SSM, Kategori, Negeri, Industri (35)</td>
-                  </tr>
+              <div className="border border-slate-200 rounded-md overflow-hidden max-h-80 overflow-y-auto">
+                <table className="w-full text-left text-[11px]">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold sticky top-0">
+                    <tr>
+                      <th className="p-2">Jotform Field Key</th>
+                      <th className="p-2">CRM Section &amp; Destination</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-slate-700 font-mono">
+                    <tr className="bg-sky-50/60">
+                      <td className="p-2 text-sky-800 font-bold">applicationId / qXX_applicationId</td>
+                      <td className="p-2 text-sky-950 font-semibold font-sans">Primary Application ID (used end-to-end from Form 1 to Form 2)</td>
+                    </tr>
+                    <tr>
+                      <td className="p-2 text-sky-700">q5_namaPermohon .. q19_industri</td>
+                      <td className="p-2 text-slate-900 font-sans">Sec A: Pemohon, SSM, Kategori, Negeri, Industri (35)</td>
+                    </tr>
                   <tr>
                     <td className="p-2 text-sky-700">q21_statusBumiputera, q22..q23</td>
                     <td className="p-2 text-slate-900 font-sans">Sec A: Status Bumiputera &amp; Pemilik Sah IP</td>
@@ -315,16 +507,20 @@ export const JotformHub: React.FC<JotformHubProps> = ({
                     <td className="p-2 text-slate-900 font-sans">Sec D: CRL 1–9, Pelanggan Sasaran &amp; Bukti (q61)</td>
                   </tr>
                   <tr>
-                    <td className="p-2 text-sky-700">q65..q69_huraikanJurang</td>
-                    <td className="p-2 text-slate-900 font-sans">Sec E: 6 Kategori Bajet DP (&le;RM1M) &amp; Justifikasi</td>
+                    <td className="p-2 text-sky-700">q65_kategoriPerbelanjaan, q66</td>
+                    <td className="p-2 text-slate-900 font-sans">Sec E: 6 Kategori Bajet DP (&le;RM1M)</td>
+                  </tr>
+                  <tr>
+                    <td className="p-2 text-sky-700">q68_terangkanTeknologi, q69</td>
+                    <td className="p-2 text-slate-900 font-sans">Sec F: Justifikasi Pembiayaan (Funding Justification)</td>
                   </tr>
                   <tr>
                     <td className="p-2 text-sky-700">q71..q81_copSyarikat</td>
-                    <td className="p-2 text-slate-900 font-sans">Sec F: 7 Perakuan, Tarikh &amp; Cop Syarikat</td>
+                    <td className="p-2 text-slate-900 font-sans">Sec G: 7 Perakuan, Tarikh &amp; Cop Syarikat</td>
                   </tr>
                   <tr>
-                    <td className="p-2 text-indigo-700 font-bold">application_id</td>
-                    <td className="p-2 text-indigo-900 font-semibold font-sans">Form 2: Matches &amp; Links to Existing Application</td>
+                    <td className="p-2 text-indigo-700 font-bold">applicationId</td>
+                    <td className="p-2 text-indigo-900 font-semibold font-sans">Form 2: Matches &amp; Links to Form 1's Application ID</td>
                   </tr>
                   <tr>
                     <td className="p-2 text-slate-500 italic">any custom / new field</td>
@@ -360,22 +556,38 @@ export const JotformHub: React.FC<JotformHubProps> = ({
           </div>
 
           {/* Form Preset Selector */}
-          <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-lg text-xs font-semibold">
+          <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-lg text-xs font-semibold">
             <button
               type="button"
               onClick={() => {
-                setActiveFormPreset('form1');
+                setActiveFormPreset('form1_bm');
                 setPayloadText(JSON.stringify(FORM_1_INTAKE_PAYLOAD, null, 2));
                 setTestResult(null);
                 setJsonError(null);
               }}
-              className={`flex-1 py-1.5 px-3 rounded-md transition-all ${
-                activeFormPreset === 'form1'
+              className={`flex-1 py-1.5 px-2.5 rounded-md transition-all whitespace-nowrap ${
+                activeFormPreset === 'form1_bm'
                   ? 'bg-white text-slate-900 shadow-2xs font-bold'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Form 1 ({JOTFORM_FORM_1_ID}): Intake Payload
+              Form 1 (BM): Bahasa Melayu
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveFormPreset('form1_en');
+                setPayloadText(JSON.stringify(FORM_1_INTAKE_PAYLOAD_EN, null, 2));
+                setTestResult(null);
+                setJsonError(null);
+              }}
+              className={`flex-1 py-1.5 px-2.5 rounded-md transition-all whitespace-nowrap ${
+                activeFormPreset === 'form1_en'
+                  ? 'bg-sky-700 text-white shadow-2xs font-bold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Form 1 (EN): English Submission
             </button>
             <button
               type="button"
@@ -385,20 +597,20 @@ export const JotformHub: React.FC<JotformHubProps> = ({
                 setTestResult(null);
                 setJsonError(null);
               }}
-              className={`flex-1 py-1.5 px-3 rounded-md transition-all ${
+              className={`flex-1 py-1.5 px-2.5 rounded-md transition-all whitespace-nowrap ${
                 activeFormPreset === 'form2'
                   ? 'bg-indigo-600 text-white shadow-2xs font-bold'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Form 2: Due Diligence (Links to CRG-2026-0101)
+              Form 2: Due Diligence (CRG-2026-0101)
             </button>
           </div>
 
           <p className="text-xs text-slate-500 leading-relaxed">
-            {activeFormPreset === 'form1'
-              ? `Uses the exact q5–q81 field keys from Jotform ${JOTFORM_FORM_1_ID} (Sections A–F, TRL/CRL 1–9, Shareholding Matrix, 6-Category DP Budget, Declarations).`
-              : 'Form 2 contains the hidden application_id "CRG-2026-0101". The webhook finds the existing record and appends market traction, future plans, and new files without duplicating!'}
+            {activeFormPreset === 'form2'
+              ? 'Form 2 carries the hidden applicationId ("CRG-2026-0101"). The webhook finds the matching record and appends market traction, future plans, and new files without duplicating!'
+              : `Uses Jotform ${JOTFORM_FORM_1_ID}'s hidden applicationId as the CRM Application ID and supports BOTH Bahasa Melayu & English submissions (Ya/Tidak & Yes/No, BM & EN industries, shareholding & 6-row DP budget matrices).`}
           </p>
 
           {jsonError && (
@@ -414,13 +626,13 @@ export const JotformHub: React.FC<JotformHubProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  setPayloadText(
-                    JSON.stringify(
-                      activeFormPreset === 'form1' ? FORM_1_INTAKE_PAYLOAD : FORM_2_DUE_DILIGENCE_PAYLOAD,
-                      null,
-                      2
-                    )
-                  );
+                  const target =
+                    activeFormPreset === 'form1_bm'
+                      ? FORM_1_INTAKE_PAYLOAD
+                      : activeFormPreset === 'form1_en'
+                      ? FORM_1_INTAKE_PAYLOAD_EN
+                      : FORM_2_DUE_DILIGENCE_PAYLOAD;
+                  setPayloadText(JSON.stringify(target, null, 2));
                   setJsonError(null);
                 }}
                 className="text-sky-700 hover:underline text-[11px]"
@@ -436,11 +648,11 @@ export const JotformHub: React.FC<JotformHubProps> = ({
             />
           </div>
 
-          <div className="flex items-center justify-between pt-2 border-t border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200">
             <button
               type="button"
               onClick={handleRunSimulator}
-              className={`px-5 py-2 text-xs font-semibold text-white rounded-lg shadow-sm flex items-center gap-1.5 transition-colors ${
+              className={`px-4 py-2 text-xs font-semibold text-white rounded-lg shadow-sm flex items-center gap-1.5 transition-colors ${
                 activeFormPreset === 'form2'
                   ? 'bg-indigo-600 hover:bg-indigo-700'
                   : 'bg-emerald-600 hover:bg-emerald-700'
@@ -448,10 +660,51 @@ export const JotformHub: React.FC<JotformHubProps> = ({
             >
               <Play className="w-3.5 h-3.5" />
               {activeFormPreset === 'form2'
-                ? 'Simulate Form 2 Submission & Link to CRG-2026-0101'
-                : `Simulate Form 1 (${JOTFORM_FORM_1_ID}) Inbound Webhook`}
+                ? 'Simulate Form 2 & Link (CRM)'
+                : activeFormPreset === 'form1_en'
+                ? 'Simulate Form 1 (EN) in CRM'
+                : 'Simulate Form 1 (BM) in CRM'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleSendToLiveEndpoint()}
+              disabled={isSendingLive}
+              className="px-4 py-2 text-xs font-semibold text-sky-900 bg-sky-100 hover:bg-sky-200 border border-sky-300 rounded-lg flex items-center gap-1.5 transition-colors disabled:opacity-60"
+            >
+              <Send className="w-3.5 h-3.5" />
+              {isSendingLive ? 'Posting to /api/jotform-webhook...' : 'Send POST to Live /api/jotform-webhook'}
             </button>
           </div>
+
+          {liveResponse && (
+            <div
+              className={`p-4 rounded-lg text-xs space-y-2 border ${
+                liveResponse.ok
+                  ? 'bg-sky-50 border-sky-200 text-sky-950'
+                  : 'bg-amber-50 border-amber-200 text-amber-950'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-bold flex items-center gap-1.5">
+                  {liveResponse.ok ? (
+                    <CheckCircle2 className="w-4 h-4 text-sky-600" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-amber-600" />
+                  )}
+                  Live Endpoint Response (HTTP {liveResponse.status})
+                </span>
+                {liveResponse.data?.applicationId && (
+                  <span className="font-mono font-bold bg-white border border-sky-200 px-2 py-0.5 rounded">
+                    {liveResponse.data.applicationId}
+                  </span>
+                )}
+              </div>
+              <pre className="text-[11px] font-mono bg-slate-900 text-sky-300 p-2.5 rounded overflow-x-auto">
+                {JSON.stringify(liveResponse.data, null, 2)}
+              </pre>
+            </div>
+          )}
 
           {/* Test Result Display */}
           {testResult && (

@@ -39,17 +39,51 @@ export const MOCK_REVIEWERS: ReviewerProfile[] = [
 export const MOCK_ANALYSTS: AnalystProfile[] = [
   {
     id: 'ana-01',
-    name: 'Nurul Huda Binti Azman',
-    email: 'nurul.huda@mranti.my',
-    specialization: 'Commercial Due Diligence & Market Sizing',
-    activeCasesCount: 4,
+    name: 'Muhammad Hafiz Hamzah',
+    email: 'muhammadhafiz.h@mranti.my',
+    specialization: 'Commercial & Technical Due Diligence',
+    activeCasesCount: 2,
+    isActive: true,
   },
   {
     id: 'ana-02',
-    name: 'Marcus Lee Wei Jun',
-    email: 'marcus.lee@mranti.my',
-    specialization: 'Financial Modeling & Capital Expenditure Audits',
-    activeCasesCount: 3,
+    name: 'Nur Alya Batrisya Ismail',
+    email: 'alya@mranti.my',
+    specialization: 'Financial Modeling & Commercialization Readiness',
+    activeCasesCount: 1,
+    isActive: true,
+  },
+  {
+    id: 'ana-03',
+    name: 'Badzlan Aiman Khan Beramkhan',
+    email: 'badzlan.khan@mranti.my',
+    specialization: 'Deep Tech & Industry Validation',
+    activeCasesCount: 0,
+    isActive: true,
+  },
+  {
+    id: 'ana-04',
+    name: 'Suriana Hamzah',
+    email: 'rossuriana@mranti.my',
+    specialization: 'Grant Governance & IP Commercialization',
+    activeCasesCount: 0,
+    isActive: true,
+  },
+  {
+    id: 'ana-05',
+    name: 'Sharienna Sharman',
+    email: 'sharienna@mranti.my',
+    specialization: 'Market Expansion & Enterprise Partnerships',
+    activeCasesCount: 0,
+    isActive: true,
+  },
+  {
+    id: 'ana-06',
+    name: 'Muhammad Zulfikri bin Darus',
+    email: 'zulfikri@mranti.my',
+    specialization: 'Capex Audit & Operational Verification',
+    activeCasesCount: 0,
+    isActive: true,
   },
 ];
 
@@ -219,7 +253,7 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
     documents: [
       { id: 'doc-01', name: 'SIRIM_Field_Validation_Report_CareyIsland.pdf', type: 'application/pdf', size: '4.8 MB', section: 'TRL (Section C)', uploadedAt: '2026-09-18' },
       { id: 'doc-02', name: 'Customer_LOI_Plantation_Pilots_2026.pdf', type: 'application/pdf', size: '2.1 MB', section: 'CRL (Section D)', uploadedAt: '2026-09-18' },
-      { id: 'doc-03', name: 'BioHarvest_Company_Stamp_Authorization.pdf', type: 'application/pdf', size: '1.4 MB', section: 'Company Stamp (Section F)', uploadedAt: '2026-09-19' },
+      { id: 'doc-03', name: 'BioHarvest_Company_Stamp_Authorization.pdf', type: 'application/pdf', size: '1.4 MB', section: 'Company Stamp (Section G)', uploadedAt: '2026-09-19' },
     ],
     assignedReviewers: ['rev-01', 'rev-02'],
     reviewer1Score: {
@@ -259,7 +293,7 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
     compositeScore: 81.0,
     baselinePassed: true,
     assignedAnalystId: 'ana-01',
-    assignedAnalystName: 'Nurul Huda Binti Azman',
+    assignedAnalystName: 'Muhammad Hafiz Hamzah',
     analystNotes: 'Initial financial check verified SSM 2024/2025 audited statements. Scheduled physical site inspection at Shah Alam facility for Oct 22.',
     formData: {
       submission_type: 'Initial Intake (Form 1)',
@@ -430,7 +464,7 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
     documents: [
       { id: 'doc-04', name: 'NeuroGait_Clinical_Trial_Phase1_Report.pdf', type: 'application/pdf', size: '6.2 MB', section: 'TRL (Section C)', uploadedAt: '2026-10-02' },
       { id: 'doc-05', name: 'Hospital_Feedback_Validation_Summary.pdf', type: 'application/pdf', size: '1.8 MB', section: 'CRL (Section D)', uploadedAt: '2026-10-02' },
-      { id: 'doc-05b', name: 'NeuroSense_Authorization_Stamp.pdf', type: 'application/pdf', size: '0.9 MB', section: 'Company Stamp (Section F)', uploadedAt: '2026-10-02' },
+      { id: 'doc-05b', name: 'NeuroSense_Authorization_Stamp.pdf', type: 'application/pdf', size: '0.9 MB', section: 'Company Stamp (Section G)', uploadedAt: '2026-10-02' },
     ],
     assignedReviewers: ['rev-03', 'rev-01'],
     reviewer1Score: {
@@ -567,7 +601,7 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
     documents: [
       { id: 'doc-06', name: 'VoltGrid_500kWh_FAT_Test_Certificate.pdf', type: 'application/pdf', size: '3.9 MB', section: 'TRL (Section C)', uploadedAt: '2026-08-10' },
       { id: 'doc-07', name: 'RE100_Customer_Purchase_Orders.pdf', type: 'application/pdf', size: '5.1 MB', section: 'CRL (Section D)', uploadedAt: '2026-08-10' },
-      { id: 'doc-07b', name: 'VoltGrid_Company_Stamp_Signatory.pdf', type: 'application/pdf', size: '1.1 MB', section: 'Company Stamp (Section F)', uploadedAt: '2026-08-10' },
+      { id: 'doc-07b', name: 'VoltGrid_Company_Stamp_Signatory.pdf', type: 'application/pdf', size: '1.1 MB', section: 'Company Stamp (Section G)', uploadedAt: '2026-08-10' },
     ],
     assignedReviewers: ['rev-02', 'rev-01'],
     reviewer1Score: {
@@ -619,7 +653,7 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
     compositeScore: 86.0,
     baselinePassed: true,
     assignedAnalystId: 'ana-02',
-    assignedAnalystName: 'Marcus Lee Wei Jun',
+    assignedAnalystName: 'Nur Alya Batrisya Ismail',
     analystNotes: 'Full due diligence completed. Matching grant ratio 1:1 verified. Recommended for full grant allocation.',
     committeeDecision: {
       decision: 'approved',
@@ -731,7 +765,7 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
     documents: [
       { id: 'doc-08', name: 'BorneoBioResin_Testing_Results_Sirim.pdf', type: 'application/pdf', size: '2.8 MB', section: 'TRL (Section C)', uploadedAt: '2026-10-12' },
       { id: 'doc-09', name: 'Packaging_Converter_Trial_Feedback.pdf', type: 'application/pdf', size: '1.5 MB', section: 'CRL (Section D)', uploadedAt: '2026-10-12' },
-      { id: 'doc-09b', name: 'BorneoBioResin_Cop_Syarikat.pdf', type: 'application/pdf', size: '0.8 MB', section: 'Company Stamp (Section F)', uploadedAt: '2026-10-12' },
+      { id: 'doc-09b', name: 'BorneoBioResin_Cop_Syarikat.pdf', type: 'application/pdf', size: '0.8 MB', section: 'Company Stamp (Section G)', uploadedAt: '2026-10-12' },
     ],
     assignedReviewers: ['rev-02', 'rev-03'],
     createdAt: '2026-10-12T14:30:00Z',
@@ -846,7 +880,7 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
     documents: [
       { id: 'doc-10', name: 'CogniEdge_OSAT_Validation_Letter_Melaka.pdf', type: 'application/pdf', size: '1.9 MB', section: 'TRL (Section C)', uploadedAt: '2026-09-01' },
       { id: 'doc-11', name: 'OSAT_Purchase_Order_Summary_FY25.pdf', type: 'application/pdf', size: '3.4 MB', section: 'CRL (Section D)', uploadedAt: '2026-09-01' },
-      { id: 'doc-11b', name: 'CogniEdge_Company_Stamp_Auth.pdf', type: 'application/pdf', size: '1.0 MB', section: 'Company Stamp (Section F)', uploadedAt: '2026-09-01' },
+      { id: 'doc-11b', name: 'CogniEdge_Company_Stamp_Auth.pdf', type: 'application/pdf', size: '1.0 MB', section: 'Company Stamp (Section G)', uploadedAt: '2026-09-01' },
     ],
     assignedReviewers: ['rev-01', 'rev-04'],
     reviewer1Score: {
@@ -898,7 +932,7 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
     compositeScore: 86.0,
     baselinePassed: true,
     assignedAnalystId: 'ana-01',
-    assignedAnalystName: 'Nurul Huda Binti Azman',
+    assignedAnalystName: 'Muhammad Hafiz Hamzah',
     analystNotes: 'Due diligence interview conducted on Oct 4 with CEO & CFO. Verified purchase orders worth RM 2.2M with Melaka OSAT partner. Preparing evaluation paper for upcoming Commercialization Approval Committee.',
     createdAt: '2026-09-01T11:00:00Z',
     updatedAt: '2026-10-04T17:20:00Z',
@@ -1004,7 +1038,7 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
     documents: [
       { id: 'doc-12', name: 'AquaSmart_Field_Trial_Telemetry_Report.pdf', type: 'application/pdf', size: '3.1 MB', section: 'TRL (Section C)', uploadedAt: '2026-10-10' },
       { id: 'doc-13', name: 'Aquaculture_Farm_Validation_Letters.pdf', type: 'application/pdf', size: '1.2 MB', section: 'CRL (Section D)', uploadedAt: '2026-10-10' },
-      { id: 'doc-13b', name: 'AquaSmart_Company_Stamp.pdf', type: 'application/pdf', size: '0.7 MB', section: 'Company Stamp (Section F)', uploadedAt: '2026-10-10' },
+      { id: 'doc-13b', name: 'AquaSmart_Company_Stamp.pdf', type: 'application/pdf', size: '0.7 MB', section: 'Company Stamp (Section G)', uploadedAt: '2026-10-10' },
     ],
     assignedReviewers: ['rev-02', 'rev-01'],
     createdAt: '2026-10-10T09:15:00Z',
@@ -1118,7 +1152,7 @@ export const INITIAL_APPLICATIONS: GrantApplication[] = [
     documents: [
       { id: 'doc-14', name: 'Sabah_Field_Efficacy_Trial_Results_2025.pdf', type: 'application/pdf', size: '4.5 MB', section: 'TRL (Section C)', uploadedAt: '2026-10-05' },
       { id: 'doc-15', name: 'Plantation_Estate_LOIs_Sabah.pdf', type: 'application/pdf', size: '2.3 MB', section: 'CRL (Section D)', uploadedAt: '2026-10-05' },
-      { id: 'doc-15b', name: 'Kinabalu_AgroBiotic_Company_Stamp.pdf', type: 'application/pdf', size: '1.1 MB', section: 'Company Stamp (Section F)', uploadedAt: '2026-10-05' },
+      { id: 'doc-15b', name: 'Kinabalu_AgroBiotic_Company_Stamp.pdf', type: 'application/pdf', size: '1.1 MB', section: 'Company Stamp (Section G)', uploadedAt: '2026-10-05' },
     ],
     assignedReviewers: ['rev-02', 'rev-03'],
     reviewer1Score: {
@@ -1158,7 +1192,7 @@ export const INITIAL_NOTIFICATIONS: EmailNotification[] = [
     recipientName: 'Dr. Syahril Nizam',
     recipientRole: 'applicant',
     subject: 'Application Shortlisted for Commercial Due Diligence [CRG-2026-0101]',
-    body: 'Dear Dr. Syahril Nizam,\n\nWe are pleased to inform you that your Commercialize Grant application for "PrecisionPulse Smart Harvester" has achieved a composite evaluation score of 81.0%, exceeding our shortlisted baseline threshold of 75.0%.\n\nYour application has been assigned to Lead Grant Analyst Nurul Huda Binti Azman for the commercial and financial due diligence phase. Our team will contact you shortly to arrange the on-site verification.\n\nCongratulations on reaching this milestone.\n\nBest regards,\nGrant Secretariat Team\nCommercialize Grant Division (Dana Pengkomersialan)',
+    body: 'Dear Dr. Syahril Nizam,\n\nWe are pleased to inform you that your Commercialize Grant application for "PrecisionPulse Smart Harvester" has achieved a composite evaluation score of 81.0%, exceeding our shortlisted baseline threshold of 75.0%.\n\nYour application has been assigned to Lead Grant Analyst Muhammad Hafiz Hamzah for the commercial and financial due diligence phase. Our team will contact you shortly to arrange the on-site verification.\n\nCongratulations on reaching this milestone.\n\nBest regards,\nGrant Secretariat Team\nCommercialize Grant Division (Dana Pengkomersialan)',
     templateType: 'APPLICANT_SHORTLISTED',
     sentAt: '2026-09-26T15:45:00Z',
     status: 'delivered',
@@ -1167,11 +1201,11 @@ export const INITIAL_NOTIFICATIONS: EmailNotification[] = [
     id: 'email-02',
     applicationId: 'CRG-2026-0101',
     companyName: 'BioHarvest Dynamics Sdn Bhd',
-    recipientEmail: 'nurul.huda@mranti.my',
-    recipientName: 'Nurul Huda Binti Azman',
+    recipientEmail: 'muhammadhafiz.h@mranti.my',
+    recipientName: 'Muhammad Hafiz Hamzah',
     recipientRole: 'analyst',
     subject: 'New Shortlisted Application Assigned for Follow-Up: CRG-2026-0101',
-    body: 'Hi Nurul Huda,\n\nApplication CRG-2026-0101 (BioHarvest Dynamics Sdn Bhd) has surpassed the scoring baseline with an 81.0% composite score from Reviewer 1 and Reviewer 2.\n\nYou have been designated as the Lead Analyst for this file. Please review the reviewer evaluation rubrics and schedule the site verification within 14 calendar days.\n\nLink to dossier: /crm/applications/CRG-2026-0101\n\nGrant Operations Desk',
+    body: 'Hi Muhammad Hafiz Hamzah,\n\nApplication CRG-2026-0101 (BioHarvest Dynamics Sdn Bhd) has surpassed the scoring baseline with an 81.0% composite score from Reviewer 1 and Reviewer 2.\n\nYou have been designated as the Lead Analyst for this file. Please review the reviewer evaluation rubrics and schedule the site verification within 14 calendar days.\n\nLink to dossier: /crm/applications/CRG-2026-0101\n\nGrant Operations Desk',
     templateType: 'SHORTLIST_ANALYST_ALERT',
     sentAt: '2026-09-26T15:46:00Z',
     status: 'delivered',

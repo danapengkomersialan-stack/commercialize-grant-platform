@@ -3,12 +3,14 @@ import {
   EmailNotification,
   ReviewerScore,
   RubricCriteriaScores,
-  DocumentAttachment,
-  SupplementarySubmission,
   TRLLevel,
   CRLLevel,
   OrganizationCategory,
-  FundBreakdownItem,
+  IndustrySector,
+  MalaysianState,
+  TurnoverTier,
+  AnalystProfile,
+  IPStatus,
 } from '../types/grant';
 import {
   INITIAL_APPLICATIONS,
@@ -16,19 +18,21 @@ import {
   MOCK_REVIEWERS,
   MOCK_ANALYSTS,
 } from '../data/mockData';
-import {
-  normalizeMalaysianState,
-  mapIndustryToMacroSector,
-  TRL_LEVEL_OPTIONS,
-  CRL_LEVEL_OPTIONS,
-  DP_BUDGET_CATEGORIES,
-} from '../constants/form1Config';
+import { getSupabaseClient, isSupabaseConfigured } from './supabase';
 import { calculateWeightedScore, calculateCompositeScore } from './rubricMath';
+import {
+  buildForm1ApplicationInput,
+  buildForm2SupplementaryPayload,
+  extractIncomingApplicationId,
+  extractJotformRawAnswers,
+  isJotformForm2Submission,
+} from './jotformParser';
 
 const STORAGE_KEYS = {
   APPLICATIONS: 'crg_grant_applications_v1',
   NOTIFICATIONS: 'crg_grant_notifications_v1',
   BASELINE: 'crg_grant_baseline_threshold_v1',
+  ANALYSTS: 'crg_grant_analysts_v1',
 };
 
 const DEFAULT_BASELINE = 75.0;
@@ -79,6 +83,21 @@ export class GrantStore {
               needsSave = true;
             }
           }
+          if (app.documents && app.documents.some((d) => d.section === 'Company Stamp (Section F)')) {
+            app.documents = app.documents.map((d) =>
+              d.section === 'Company Stamp (Section F)'
+                ? { ...d, section: 'Company Stamp (Section G)' as const }
+                : d
+            );
+            needsSave = true;
+          }
+          if (app.assignedAnalystName === 'Nurul Huda Binti Azman') {
+            app.assignedAnalystName = 'Muhammad Hafiz Hamzah';
+            needsSave = true;
+          } else if (app.assignedAnalystName === 'Marcus Lee Wei Jun') {
+            app.assignedAnalystName = 'Nur Alya Batrisya Ismail';
+            needsSave = true;
+          }
           if (app.reviewer1Score && (!app.reviewer1Score.criterionRemarks || Object.keys(app.reviewer1Score.criterionRemarks).length === 0)) {
             if (initApp?.reviewer1Score?.criterionRemarks) {
               app.reviewer1Score.criterionRemarks = { ...initApp.reviewer1Score.criterionRemarks };
@@ -124,6 +143,781 @@ export class GrantStore {
 
   static setBaselineThreshold(val: number): void {
     localStorage.setItem(STORAGE_KEYS.BASELINE, val.toString());
+    void this.syncBaselineToSupabase(val);
+  }
+
+  static async syncBaselineToSupabase(val: number): Promise<void> {
+    if (!isSupabaseConfigured()) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+    try {
+      await client.from('grant_settings').upsert(
+        {
+          key: 'global',
+          baseline_threshold: val,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'key' }
+      );
+    } catch (e) {
+      console.warn('Failed to sync baseline to Supabase:', e);
+    }
+  }
+
+  static async syncApplicationToSupabase(app: GrantApplication): Promise<boolean> {
+    if (!isSupabaseConfigured()) return false;
+    const client = getSupabaseClient();
+    if (!client) return false;
+
+    try {
+      const { data: companyRow, error: compErr } = await client
+        .from('companies')
+        .upsert(
+          {
+            name: app.company.name,
+            ssm_number: app.company.ssmNumber,
+            incorporation_year: app.company.incorporationYear,
+            state: app.company.state,
+            city: app.company.city,
+            annual_turnover: app.company.annualTurnover,
+            turnover_tier: app.company.turnoverTier,
+            paid_up_capital: app.company.paidUpCapital,
+            employee_count: app.company.employeeCount,
+            sector: app.company.sector,
+            industry: app.company.industry || null,
+            organization_category: app.company.organizationCategory || null,
+            incorporation_date: app.company.incorporationDate || null,
+            bumiputera_status: app.company.bumiputeraStatus || null,
+            ownership_data: {
+              ...(app.company.ownership || {}),
+              registeredStateRaw: app.company.registeredStateRaw,
+            },
+            website: app.company.website || null,
+            address: app.company.address || null,
+          },
+          { onConflict: 'ssm_number' }
+        )
+        .select('id')
+        .single();
+
+      if (compErr) {
+        console.warn('Supabase company upsert failed:', compErr.message);
+        return false;
+      }
+
+      const { error: appErr } = await client.from('applications').upsert(
+        {
+          id: app.id,
+          company_id: companyRow.id,
+          submission_source: app.submissionSource,
+          jotform_submission_id: app.jotformSubmissionId || null,
+          status: app.status,
+          applicant_name: app.applicant.fullName,
+          applicant_designation: app.applicant.designation,
+          applicant_email: app.applicant.email,
+          applicant_phone: app.applicant.phone,
+          identification_no: app.applicant.identificationNo,
+          product_name: app.technology.productName,
+          tagline: app.technology.tagline,
+          trl_level: app.technology.trlLevel,
+          crl_level: app.technology.crlValidation?.crlLevel || 5,
+          product_description: app.technology.productDescription,
+          has_ip: app.technology.hasIp !== 'Tidak',
+          ip_owner: app.technology.ipOwner || null,
+          ip_status: app.technology.ipStatus,
+          production_readiness: app.technology.productionReadiness,
+          current_capacity: app.technology.currentCapacity,
+          trl_validation: app.technology.trlValidation || {},
+          crl_validation: app.technology.crlValidation || {},
+          target_market: app.market.targetMarket,
+          tam_sam_som: app.market.tamSamSom,
+          funding_requested: app.market.fundingRequested,
+          budget_allocation: app.market.utilizationBreakdown || [],
+          funding_justification: app.market.justification || {},
+          declarations: app.declarations || {},
+          revenue_model: app.market.revenueModel,
+          export_potential: app.market.exportPotential,
+          assigned_reviewer_1_id: app.assignedReviewers?.[0] || 'rev-01',
+          assigned_reviewer_2_id: app.assignedReviewers?.[1] || 'rev-02',
+          composite_score: app.compositeScore ?? null,
+          baseline_passed: Boolean(app.baselinePassed),
+          assigned_analyst_id: app.assignedAnalystId || null,
+          assigned_analyst_name: app.assignedAnalystName || null,
+          analyst_notes: app.analystNotes || null,
+          form_data: app.formData || {},
+          supplementary_submissions: app.supplementarySubmissions || [],
+          documents: app.documents || [],
+          committee_decision: app.committeeDecision || null,
+          updated_at: app.updatedAt || new Date().toISOString(),
+        },
+        { onConflict: 'id' }
+      );
+
+      if (appErr) {
+        console.warn('Supabase application upsert failed:', appErr.message);
+        return false;
+      }
+
+      return true;
+    } catch (e) {
+      console.warn('Failed to sync application to Supabase:', e);
+      return false;
+    }
+  }
+
+  static async syncReviewToSupabase(appId: string, score: ReviewerScore): Promise<void> {
+    if (!isSupabaseConfigured()) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+    try {
+      await client.from('reviews').upsert(
+        {
+          application_id: appId,
+          reviewer_id: score.reviewerId,
+          reviewer_name: score.reviewerName,
+          reviewer_role: score.reviewerRole,
+          score_market_potential: score.scores.marketPotential,
+          score_tech_feasibility: score.scores.techFeasibility,
+          score_team_capability: score.scores.teamCapability,
+          score_financial_soundness: score.scores.financialSoundness,
+          score_ecosystem_impact: score.scores.ecosystemImpact,
+          total_weighted_score: score.totalWeightedScore,
+          recommendation: score.recommendation,
+          remarks_market_potential: score.criterionRemarks.marketPotential,
+          remarks_tech_feasibility: score.criterionRemarks.techFeasibility,
+          remarks_team_capability: score.criterionRemarks.teamCapability,
+          remarks_financial_soundness: score.criterionRemarks.financialSoundness,
+          remarks_ecosystem_impact: score.criterionRemarks.ecosystemImpact,
+          general_remarks: score.generalRemarks,
+          evaluated_at: new Date().toISOString(),
+        },
+        { onConflict: 'application_id,reviewer_id' }
+      );
+    } catch (e) {
+      console.warn('Failed to sync review to Supabase:', e);
+    }
+  }
+
+  static async syncNotificationToSupabase(email: EmailNotification): Promise<void> {
+    if (!isSupabaseConfigured()) return;
+    const client = getSupabaseClient();
+    if (!client) return;
+    try {
+      await client.from('email_notifications').upsert(
+        {
+          id: email.id,
+          application_id: email.applicationId,
+          company_name: email.companyName,
+          recipient_email: email.recipientEmail,
+          recipient_name: email.recipientName,
+          recipient_role: email.recipientRole,
+          subject: email.subject,
+          body: email.body,
+          template_type: email.templateType,
+          sent_at: email.sentAt,
+          status: email.status,
+        },
+        { onConflict: 'id' }
+      );
+    } catch (e) {
+      console.warn('Failed to sync email notification to Supabase:', e);
+    }
+  }
+
+  static async syncApplicationsFromSupabase(): Promise<{
+    applications: GrantApplication[];
+    notifications: EmailNotification[];
+    baselineThreshold: number;
+    syncedFromDb: boolean;
+    dbCount: number;
+    error?: string;
+  }> {
+    const localApps = this.getApplications();
+    const localNotes = this.getNotifications();
+    const localBaseline = this.getBaselineThreshold();
+
+    if (!isSupabaseConfigured()) {
+      return {
+        applications: localApps,
+        notifications: localNotes,
+        baselineThreshold: localBaseline,
+        syncedFromDb: false,
+        dbCount: 0,
+      };
+    }
+
+    const client = getSupabaseClient();
+    if (!client) {
+      return {
+        applications: localApps,
+        notifications: localNotes,
+        baselineThreshold: localBaseline,
+        syncedFromDb: false,
+        dbCount: 0,
+      };
+    }
+
+    try {
+      const [appsRes, reviewsRes, settingsRes, notesRes] = await Promise.all([
+        client
+          .from('applications')
+          .select('*, company:companies(*)')
+          .order('created_at', { ascending: false }),
+        client.from('reviews').select('*'),
+        client.from('grant_settings').select('baseline_threshold').eq('key', 'global').maybeSingle(),
+        client
+          .from('email_notifications')
+          .select('*')
+          .order('sent_at', { ascending: false })
+          .limit(100),
+      ]);
+
+      if (appsRes.error) {
+        return {
+          applications: localApps,
+          notifications: localNotes,
+          baselineThreshold: localBaseline,
+          syncedFromDb: false,
+          dbCount: 0,
+          error: appsRes.error.message,
+        };
+      }
+
+      let nextBaseline = localBaseline;
+      if (settingsRes.data && typeof settingsRes.data.baseline_threshold === 'number') {
+        nextBaseline = Number(settingsRes.data.baseline_threshold);
+        localStorage.setItem(STORAGE_KEYS.BASELINE, nextBaseline.toString());
+      }
+
+      let nextNotes = localNotes;
+      if (notesRes.data && notesRes.data.length > 0) {
+        nextNotes = notesRes.data.map((n: any) => ({
+          id: n.id,
+          applicationId: n.application_id,
+          companyName: n.company_name,
+          recipientEmail: n.recipient_email,
+          recipientName: n.recipient_name,
+          recipientRole: n.recipient_role,
+          subject: n.subject,
+          body: n.body,
+          templateType: n.template_type,
+          sentAt: n.sent_at,
+          status: n.status || 'delivered',
+        }));
+        this.saveNotifications(nextNotes);
+      }
+
+      const dbRows = appsRes.data || [];
+      if (dbRows.length === 0) {
+        return {
+          applications: localApps,
+          notifications: nextNotes,
+          baselineThreshold: nextBaseline,
+          syncedFromDb: true,
+          dbCount: 0,
+        };
+      }
+
+      const reviewsByAppId = new Map<string, ReviewerScore[]>();
+      if (reviewsRes.data) {
+        for (const r of reviewsRes.data) {
+          const list = reviewsByAppId.get(r.application_id) || [];
+          list.push({
+            reviewerId: r.reviewer_id,
+            reviewerName: r.reviewer_name,
+            reviewerRole: r.reviewer_role,
+            scores: {
+              marketPotential: Number(r.score_market_potential || 7),
+              techFeasibility: Number(r.score_tech_feasibility || 7),
+              teamCapability: Number(r.score_team_capability || 7),
+              financialSoundness: Number(r.score_financial_soundness || 7),
+              ecosystemImpact: Number(r.score_ecosystem_impact || 7),
+            },
+            criterionRemarks: {
+              marketPotential: r.remarks_market_potential || '',
+              techFeasibility: r.remarks_tech_feasibility || '',
+              teamCapability: r.remarks_team_capability || '',
+              financialSoundness: r.remarks_financial_soundness || '',
+              ecosystemImpact: r.remarks_ecosystem_impact || '',
+            },
+            totalWeightedScore: Number(r.total_weighted_score || 0),
+            recommendation: r.recommendation || 'recommend_shortlist',
+            generalRemarks: r.general_remarks || '',
+            evaluatedAt: r.evaluated_at ? String(r.evaluated_at).split('T')[0] : '',
+          });
+          reviewsByAppId.set(r.application_id, list);
+        }
+      }
+
+      const mappedApps: GrantApplication[] = dbRows.map((row: any) => {
+        const comp = row.company || {};
+        const ownership = comp.ownership_data || {};
+        const appReviews = reviewsByAppId.get(row.id) || [];
+        const r1Id = row.assigned_reviewer_1_id || 'rev-01';
+        const r2Id = row.assigned_reviewer_2_id || 'rev-02';
+        const r1Score =
+          appReviews.find((rv) => rv.reviewerId === r1Id) || appReviews[0] || undefined;
+        const r2Score =
+          appReviews.find((rv) => rv.reviewerId === r2Id && rv !== r1Score) ||
+          appReviews[1] ||
+          undefined;
+
+        const trlLevel = (Number(row.trl_level) || 6) as TRLLevel;
+        const crlLevel = (Number(row.crl_level) ||
+          Number(row.crl_validation?.crlLevel) ||
+          5) as CRLLevel;
+
+        return {
+          id: row.id,
+          submissionSource:
+            row.submission_source === 'jotform_webhook' ? 'jotform_webhook' : 'portal',
+          jotformSubmissionId: row.jotform_submission_id || undefined,
+          status: row.status || 'submitted',
+          company: {
+            name: comp.name || 'Applicant Organization',
+            ssmNumber: comp.ssm_number || '-',
+            incorporationYear: Number(comp.incorporation_year || 2022),
+            incorporationDate: comp.incorporation_date || undefined,
+            organizationCategory: (comp.organization_category ||
+              'Syarikat Pemula (Startup)') as OrganizationCategory,
+            state: (comp.state || 'Selangor') as MalaysianState,
+            registeredStateRaw: ownership.registeredStateRaw || comp.state || 'Selangor',
+            city: comp.city || comp.state || 'Kuala Lumpur',
+            annualTurnover: Number(comp.annual_turnover || 0),
+            turnoverTier: (comp.turnover_tier || '< RM500K') as TurnoverTier,
+            paidUpCapital: Number(comp.paid_up_capital || 0),
+            employeeCount: Number(comp.employee_count || 0),
+            sector: (comp.sector || 'Deep Tech & AI') as IndustrySector,
+            industry: comp.industry || undefined,
+            website: comp.website || undefined,
+            address: comp.address || '',
+            bumiputeraStatus:
+              comp.bumiputera_status === 'Tidak'
+                ? 'Tidak'
+                : comp.bumiputera_status === 'Ya'
+                ? 'Ya'
+                : undefined,
+            ownership:
+              ownership.malaysianIndividualPct !== undefined ? ownership : undefined,
+          },
+          applicant: {
+            fullName: row.applicant_name || '',
+            designation: row.applicant_designation || '',
+            email: row.applicant_email || '',
+            phone: row.applicant_phone || '',
+            identificationNo: row.identification_no || '',
+          },
+          technology: {
+            productName: row.product_name || 'Commercialization Project',
+            tagline: row.tagline || '',
+            trlLevel,
+            productDescription: row.product_description || '',
+            hasIp: row.has_ip === false ? 'Tidak' : 'Ya',
+            ipOwner: row.ip_owner || undefined,
+            ipStatus: (row.ip_status || 'None') as IPStatus,
+            productionReadiness: row.production_readiness || '',
+            currentCapacity: row.current_capacity || '',
+            targetMilestones: Array.isArray(row.budget_allocation)
+              ? row.budget_allocation
+                  .filter((b: any) => b?.plannedActivities)
+                  .map((b: any) => `${b.category}: ${b.plannedActivities}`)
+              : [],
+            trlValidation:
+              row.trl_validation && Object.keys(row.trl_validation).length > 0
+                ? row.trl_validation
+                : undefined,
+            crlValidation:
+              row.crl_validation && Object.keys(row.crl_validation).length > 0
+                ? { ...row.crl_validation, crlLevel }
+                : undefined,
+          },
+          market: {
+            targetMarket: row.target_market || '',
+            targetCustomerProfile: '',
+            tamSamSom: row.tam_sam_som || '',
+            fundingRequested: Number(row.funding_requested || 0),
+            utilizationBreakdown: Array.isArray(row.budget_allocation)
+              ? row.budget_allocation
+              : [],
+            justification:
+              row.funding_justification && Object.keys(row.funding_justification).length > 0
+                ? row.funding_justification
+                : undefined,
+            revenueModel: row.revenue_model || '',
+            exportPotential: Boolean(row.export_potential),
+            exportTargetCountries: ['Singapore', 'Indonesia'],
+          },
+          documents: Array.isArray(row.documents) ? row.documents : [],
+          declarations:
+            row.declarations && Object.keys(row.declarations).length > 0
+              ? row.declarations
+              : undefined,
+          assignedReviewers: [r1Id, r2Id],
+          reviewer1Score: r1Score,
+          reviewer2Score: r2Score,
+          compositeScore:
+            row.composite_score !== null && row.composite_score !== undefined
+              ? Number(row.composite_score)
+              : undefined,
+          baselinePassed: Boolean(row.baseline_passed),
+          assignedAnalystId: row.assigned_analyst_id || undefined,
+          assignedAnalystName: row.assigned_analyst_name || undefined,
+          analystNotes: row.analyst_notes || undefined,
+          committeeDecision: row.committee_decision || undefined,
+          formData: row.form_data || {},
+          supplementarySubmissions: Array.isArray(row.supplementary_submissions)
+            ? row.supplementary_submissions
+            : [],
+          createdAt: row.created_at || new Date().toISOString(),
+          updatedAt: row.updated_at || new Date().toISOString(),
+        };
+      });
+
+      this.saveApplications(mappedApps);
+      return {
+        applications: mappedApps,
+        notifications: nextNotes,
+        baselineThreshold: nextBaseline,
+        syncedFromDb: true,
+        dbCount: mappedApps.length,
+      };
+    } catch (err: unknown) {
+      return {
+        applications: localApps,
+        notifications: localNotes,
+        baselineThreshold: localBaseline,
+        syncedFromDb: false,
+        dbCount: 0,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
+  static getAnalysts(): AnalystProfile[] {
+    try {
+      const data = localStorage.getItem(STORAGE_KEYS.ANALYSTS);
+      if (data) {
+        const parsed: AnalystProfile[] = JSON.parse(data);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const hasLegacyDemoOnly =
+            parsed.some((a) => a.email === 'nurul.huda@mranti.my' || a.email === 'marcus.lee@mranti.my') &&
+            !parsed.some((a) => a.email === 'muhammadhafiz.h@mranti.my');
+          if (!hasLegacyDemoOnly) {
+            return parsed.map((a) => ({
+              ...a,
+              isActive: a.isActive !== false,
+            }));
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('Failed to parse analysts from storage, using defaults', e);
+    }
+    this.saveAnalysts(MOCK_ANALYSTS);
+    return MOCK_ANALYSTS;
+  }
+
+  static saveAnalysts(analystsList: AnalystProfile[]): void {
+    try {
+      localStorage.setItem(STORAGE_KEYS.ANALYSTS, JSON.stringify(analystsList));
+    } catch (e) {
+      console.error('Failed to save analysts to storage', e);
+    }
+  }
+
+  static async syncAnalystsFromSupabase(): Promise<{
+    analysts: AnalystProfile[];
+    syncedFromDb: boolean;
+    error?: string;
+  }> {
+    const localList = this.getAnalysts();
+    if (!isSupabaseConfigured()) {
+      return { analysts: localList, syncedFromDb: false };
+    }
+    const client = getSupabaseClient();
+    if (!client) {
+      return { analysts: localList, syncedFromDb: false };
+    }
+
+    try {
+      const { data, error } = await client
+        .from('analysts')
+        .select('id, name, email, specialization, active_cases_count, is_active, created_at')
+        .order('created_at', { ascending: true });
+
+      if (error) {
+        return { analysts: localList, syncedFromDb: false, error: error.message };
+      }
+
+      if (data && data.length > 0) {
+        const mapped: AnalystProfile[] = data.map((row: any) => ({
+          id: row.id,
+          name: row.name,
+          email: row.email,
+          specialization: row.specialization || 'Commercial & Technical Due Diligence',
+          activeCasesCount: Number(row.active_cases_count || 0),
+          isActive: row.is_active !== false,
+          createdAt: row.created_at,
+        }));
+        this.saveAnalysts(mapped);
+        return { analysts: mapped, syncedFromDb: true };
+      }
+
+      // If Supabase table exists and is empty, seed local analysts into it
+      const seedRows = localList.map((a) => ({
+        id: a.id,
+        name: a.name,
+        email: a.email,
+        specialization: a.specialization,
+        active_cases_count: a.activeCasesCount || 0,
+        is_active: a.isActive !== false,
+      }));
+      const { error: upsertErr } = await client
+        .from('analysts')
+        .upsert(seedRows, { onConflict: 'email' });
+
+      if (upsertErr) {
+        return { analysts: localList, syncedFromDb: false, error: upsertErr.message };
+      }
+
+      return { analysts: localList, syncedFromDb: true };
+    } catch (err: unknown) {
+      return {
+        analysts: localList,
+        syncedFromDb: false,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
+  static async createAnalyst(input: {
+    name: string;
+    email: string;
+    specialization?: string;
+  }): Promise<{
+    analyst?: AnalystProfile;
+    analysts: AnalystProfile[];
+    syncedToSupabase: boolean;
+    error?: string;
+  }> {
+    const cleanName = input.name.trim();
+    const cleanEmail = input.email.trim().toLowerCase();
+    const cleanSpec =
+      (input.specialization || '').trim() || 'Commercial & Technical Due Diligence';
+
+    const current = this.getAnalysts();
+    if (!cleanName || !cleanEmail) {
+      return { analysts: current, syncedToSupabase: false, error: 'Name and email are required.' };
+    }
+    if (current.some((a) => a.email.toLowerCase() === cleanEmail)) {
+      return {
+        analysts: current,
+        syncedToSupabase: false,
+        error: `Analyst with email ${cleanEmail} already exists.`,
+      };
+    }
+
+    const newAnalyst: AnalystProfile = {
+      id: `ana-${Date.now().toString(36)}`,
+      name: cleanName,
+      email: cleanEmail,
+      specialization: cleanSpec,
+      activeCasesCount: 0,
+      isActive: true,
+      createdAt: new Date().toISOString(),
+    };
+
+    const updated = [...current, newAnalyst];
+    this.saveAnalysts(updated);
+
+    if (isSupabaseConfigured()) {
+      const client = getSupabaseClient();
+      if (client) {
+        try {
+          const { error } = await client.from('analysts').insert({
+            id: newAnalyst.id,
+            name: newAnalyst.name,
+            email: newAnalyst.email,
+            specialization: newAnalyst.specialization,
+            active_cases_count: 0,
+            is_active: true,
+          });
+          if (error) {
+            return {
+              analyst: newAnalyst,
+              analysts: updated,
+              syncedToSupabase: false,
+              error: `Saved locally, but Supabase sync failed: ${error.message}`,
+            };
+          }
+          return { analyst: newAnalyst, analysts: updated, syncedToSupabase: true };
+        } catch (err: unknown) {
+          return {
+            analyst: newAnalyst,
+            analysts: updated,
+            syncedToSupabase: false,
+            error: `Saved locally, but Supabase sync failed: ${err instanceof Error ? err.message : String(err)}`,
+          };
+        }
+      }
+    }
+
+    return { analyst: newAnalyst, analysts: updated, syncedToSupabase: false };
+  }
+
+  static async updateAnalyst(
+    id: string,
+    updates: {
+      name: string;
+      email: string;
+      specialization?: string;
+      isActive?: boolean;
+    }
+  ): Promise<{
+    analyst?: AnalystProfile;
+    analysts: AnalystProfile[];
+    syncedToSupabase: boolean;
+    error?: string;
+  }> {
+    const cleanName = updates.name.trim();
+    const cleanEmail = updates.email.trim().toLowerCase();
+    const cleanSpec =
+      (updates.specialization || '').trim() || 'Commercial & Technical Due Diligence';
+
+    const current = this.getAnalysts();
+    const existing = current.find((a) => a.id === id);
+    if (!existing) {
+      return { analysts: current, syncedToSupabase: false, error: 'Analyst record not found.' };
+    }
+    if (!cleanName || !cleanEmail) {
+      return { analysts: current, syncedToSupabase: false, error: 'Name and email are required.' };
+    }
+    if (current.some((a) => a.id !== id && a.email.toLowerCase() === cleanEmail)) {
+      return {
+        analysts: current,
+        syncedToSupabase: false,
+        error: `Another analyst already uses email ${cleanEmail}.`,
+      };
+    }
+
+    const nextActive = updates.isActive !== undefined ? updates.isActive : existing.isActive !== false;
+    const updatedAnalyst: AnalystProfile = {
+      ...existing,
+      name: cleanName,
+      email: cleanEmail,
+      specialization: cleanSpec,
+      isActive: nextActive,
+    };
+
+    const updatedList = current.map((a) => (a.id === id ? updatedAnalyst : a));
+    this.saveAnalysts(updatedList);
+
+    // Keep assignedAnalystName aligned on existing dossiers if the analyst's name was updated
+    if (cleanName !== existing.name) {
+      const apps = this.getApplications();
+      let appsChanged = false;
+      const syncedApps = apps.map((app) => {
+        if (
+          app.assignedAnalystId === id ||
+          app.assignedAnalystName?.toLowerCase() === existing.name.toLowerCase()
+        ) {
+          appsChanged = true;
+          return { ...app, assignedAnalystId: id, assignedAnalystName: cleanName };
+        }
+        return app;
+      });
+      if (appsChanged) {
+        this.saveApplications(syncedApps);
+      }
+    }
+
+    if (isSupabaseConfigured()) {
+      const client = getSupabaseClient();
+      if (client) {
+        try {
+          const { error } = await client
+            .from('analysts')
+            .update({
+              name: updatedAnalyst.name,
+              email: updatedAnalyst.email,
+              specialization: updatedAnalyst.specialization,
+              is_active: updatedAnalyst.isActive,
+            })
+            .eq('id', id);
+          if (error) {
+            return {
+              analyst: updatedAnalyst,
+              analysts: updatedList,
+              syncedToSupabase: false,
+              error: `Updated locally, but Supabase sync failed: ${error.message}`,
+            };
+          }
+          return { analyst: updatedAnalyst, analysts: updatedList, syncedToSupabase: true };
+        } catch (err: unknown) {
+          return {
+            analyst: updatedAnalyst,
+            analysts: updatedList,
+            syncedToSupabase: false,
+            error: `Updated locally, but Supabase sync failed: ${err instanceof Error ? err.message : String(err)}`,
+          };
+        }
+      }
+    }
+
+    return { analyst: updatedAnalyst, analysts: updatedList, syncedToSupabase: false };
+  }
+
+  static async setAnalystStatus(
+    id: string,
+    isActive: boolean
+  ): Promise<{
+    analyst?: AnalystProfile;
+    analysts: AnalystProfile[];
+    syncedToSupabase: boolean;
+    error?: string;
+  }> {
+    const current = this.getAnalysts();
+    const existing = current.find((a) => a.id === id);
+    if (!existing) {
+      return { analysts: current, syncedToSupabase: false, error: 'Analyst record not found.' };
+    }
+
+    const updatedAnalyst: AnalystProfile = {
+      ...existing,
+      isActive,
+    };
+    const updatedList = current.map((a) => (a.id === id ? updatedAnalyst : a));
+    this.saveAnalysts(updatedList);
+
+    if (isSupabaseConfigured()) {
+      const client = getSupabaseClient();
+      if (client) {
+        try {
+          const { error } = await client
+            .from('analysts')
+            .update({ is_active: isActive })
+            .eq('id', id);
+          if (error) {
+            return {
+              analyst: updatedAnalyst,
+              analysts: updatedList,
+              syncedToSupabase: false,
+              error: `Status updated locally, but Supabase update failed: ${error.message}`,
+            };
+          }
+          return { analyst: updatedAnalyst, analysts: updatedList, syncedToSupabase: true };
+        } catch (err: unknown) {
+          return {
+            analyst: updatedAnalyst,
+            analysts: updatedList,
+            syncedToSupabase: false,
+            error: `Status updated locally, but Supabase update failed: ${err instanceof Error ? err.message : String(err)}`,
+          };
+        }
+      }
+    }
+
+    return { analyst: updatedAnalyst, analysts: updatedList, syncedToSupabase: false };
   }
 
   static getNotifications(): EmailNotification[] {
@@ -155,19 +949,24 @@ export class GrantStore {
     };
     const updated = [newEmail, ...notifications];
     this.saveNotifications(updated);
+    void this.syncNotificationToSupabase(newEmail);
     return newEmail;
   }
 
   static createApplication(
-    appData: Omit<GrantApplication, 'id' | 'createdAt' | 'updatedAt' | 'assignedReviewers'>
+    appData: Omit<GrantApplication, 'id' | 'createdAt' | 'updatedAt' | 'assignedReviewers'> & {
+      id?: string;
+    }
   ): GrantApplication {
     const apps = this.getApplications();
     const nextNum = 100 + apps.length + 1;
-    const newId = `CRG-2026-0${nextNum}`;
+    const { id: providedId, ...restAppData } = appData;
+    const cleanProvidedId = providedId ? String(providedId).trim() : '';
+    const newId = cleanProvidedId || `CRG-2026-0${nextNum}`;
     const assignedReviewers: [string, string] = ['rev-01', 'rev-02'];
 
     const newApp: GrantApplication = {
-      ...appData,
+      ...restAppData,
       id: newId,
       assignedReviewers,
       createdAt: new Date().toISOString(),
@@ -176,6 +975,7 @@ export class GrantStore {
 
     const updated = [newApp, ...apps];
     this.saveApplications(updated);
+    void this.syncApplicationToSupabase(newApp);
 
     // Auto dispatch confirmation email to applicant
     this.dispatchEmail({
@@ -185,7 +985,7 @@ export class GrantStore {
       recipientName: newApp.applicant.fullName,
       recipientRole: 'applicant',
       subject: `Commercialize Grant Application Received: ${newApp.company.name} [${newId}]`,
-      body: `Dear ${newApp.applicant.fullName},\n\nWe confirm receipt of your application for the Commercialize Grant (Dana Pengkomersialan) on behalf of ${newApp.company.name}.\n\nReference ID: ${newId}\nProduct/Service: ${newApp.technology.productName}\nFunding Requested: RM ${newApp.market.fundingRequested.toLocaleString()}\n\nNext Steps:\n1. Secretariat Completeness Check (1-3 working days)\n2. Dual-Reviewer Technical & Market Scoring\n3. Shortlist Baseline Review (Baseline: ${this.getBaselineThreshold()}%)\n\nYou can track the progress using your Reference ID in the Grant Portal.\n\nBest regards,\nGrant Secretariat Desk`,
+      body: `Dear ${newApp.applicant.fullName},\n\nWe confirm receipt of your application for the Commercialize Grant (Dana Pengkomersialan) on behalf of ${newApp.company.name}.\n\nApplication ID: ${newId}\nProduct/Service: ${newApp.technology.productName}\nFunding Requested: RM ${newApp.market.fundingRequested.toLocaleString()}\n\nNext Steps:\n1. Secretariat Completeness Check (1-3 working days)\n2. Dual-Reviewer Technical & Market Scoring\n3. Shortlist Baseline Review (Baseline: ${this.getBaselineThreshold()}%)\n\nYou can track the progress using your Application ID in the Grant Portal.\n\nBest regards,\nGrant Secretariat Desk`,
       templateType: 'SUBMISSION_CONFIRMATION',
     });
 
@@ -205,6 +1005,7 @@ export class GrantStore {
 
     apps[index] = updatedApp;
     this.saveApplications(apps);
+    void this.syncApplicationToSupabase(updatedApp);
     return updatedApp;
   }
 
@@ -302,10 +1103,12 @@ export class GrantStore {
 
     // If both reviewers have submitted and passed the baseline threshold:
     if (bothSubmitted && baselinePassed && app.status === 'scoring_review') {
+      const currentAnalysts = this.getAnalysts();
+      const defaultAnalyst = currentAnalysts.find((a) => a.isActive !== false) || currentAnalysts[0] || MOCK_ANALYSTS[0];
       updates.status = 'shortlisted';
-      if (!app.assignedAnalystId) {
-        updates.assignedAnalystId = MOCK_ANALYSTS[0].id;
-        updates.assignedAnalystName = MOCK_ANALYSTS[0].name;
+      if (!app.assignedAnalystId && defaultAnalyst) {
+        updates.assignedAnalystId = defaultAnalyst.id;
+        updates.assignedAnalystName = defaultAnalyst.name;
       }
 
       this.dispatchEmail({
@@ -315,27 +1118,30 @@ export class GrantStore {
         recipientName: app.applicant.fullName,
         recipientRole: 'applicant',
         subject: `Grant Application Shortlisted: ${app.company.name} [${app.id}]`,
-        body: `Dear ${app.applicant.fullName},\n\nWe are pleased to inform you that your proposal "${app.technology.productName}" has achieved a composite evaluation score of ${composite}%, passing the commercialization baseline threshold (${baseline}%).\n\nYour application has been assigned to Lead Grant Analyst ${MOCK_ANALYSTS[0].name} for financial and commercial due diligence.\n\nWarm regards,\nCommercialization Grant Secretariat`,
+        body: `Dear ${app.applicant.fullName},\n\nWe are pleased to inform you that your proposal "${app.technology.productName}" has achieved a composite evaluation score of ${composite}%, passing the commercialization baseline threshold (${baseline}%).\n\nYour application has been assigned to Lead Grant Analyst ${defaultAnalyst?.name || 'MRANTI Analyst'} for financial and commercial due diligence.\n\nWarm regards,\nCommercialization Grant Secretariat`,
         templateType: 'APPLICANT_SHORTLISTED',
       });
 
-      this.dispatchEmail({
-        applicationId: app.id,
-        companyName: app.company.name,
-        recipientEmail: MOCK_ANALYSTS[0].email,
-        recipientName: MOCK_ANALYSTS[0].name,
-        recipientRole: 'analyst',
-        subject: `New Shortlisted Dossier Assigned: ${app.company.name} (${composite}%)`,
-        body: `Hi ${MOCK_ANALYSTS[0].name},\n\nApplication ${app.id} (${app.company.name}) has met the shortlist threshold with a composite score of ${composite}% from Reviewers 1 & 2.\n\nPlease initiate due diligence checks.\n\nGrant Operations Desk`,
-        templateType: 'SHORTLIST_ANALYST_ALERT',
-      });
+      if (defaultAnalyst) {
+        this.dispatchEmail({
+          applicationId: app.id,
+          companyName: app.company.name,
+          recipientEmail: defaultAnalyst.email,
+          recipientName: defaultAnalyst.name,
+          recipientRole: 'analyst',
+          subject: `New Shortlisted Dossier Assigned: ${app.company.name} (${composite}%)`,
+          body: `Hi ${defaultAnalyst.name},\n\nApplication ${app.id} (${app.company.name}) has met the shortlist threshold with a composite score of ${composite}% from Reviewers 1 & 2.\n\nPlease initiate due diligence checks.\n\nGrant Operations Desk`,
+          templateType: 'SHORTLIST_ANALYST_ALERT',
+        });
+      }
     }
 
+    void this.syncReviewToSupabase(appId, scoreRecord);
     return this.updateApplication(appId, updates);
   }
 
   static assignAnalyst(appId: string, analystId: string): GrantApplication | null {
-    const analyst = MOCK_ANALYSTS.find((a) => a.id === analystId);
+    const analyst = this.getAnalysts().find((a) => a.id === analystId);
     if (!analyst) return null;
 
     const updated = this.updateApplication(appId, {
@@ -354,62 +1160,15 @@ export class GrantStore {
   }
 
   static parseJotformWebhookPayload(payload: any): GrantApplication {
-    const rawAnswers = payload?.rawRequest || payload || {};
+    const rawAnswers = extractJotformRawAnswers(payload);
+    const incomingAppId = extractIncomingApplicationId(payload, rawAnswers);
+    const isForm2Submission = isJotformForm2Submission(payload, rawAnswers, incomingAppId);
 
-    // 1. Check if this is Form 2 (or supplementary submission) linked to an existing application
-    const linkedAppId =
-      rawAnswers.application_id ||
-      rawAnswers.applicationId ||
-      rawAnswers.app_id ||
-      rawAnswers.ref_id ||
-      payload?.application_id ||
-      payload?.applicationId;
-
-    if (linkedAppId) {
-      const existingApp = this.getApplicationById(String(linkedAppId));
+    // 1. Check if this is Form 2 (supplementary submission) linked to an existing application via applicationId
+    if (isForm2Submission && incomingAppId) {
+      const existingApp = this.getApplicationById(incomingAppId);
       if (existingApp) {
-        // Collect any newly attached files from Form 2 (Market traction, future projections, customer LOIs, etc.)
-        const newDocs: DocumentAttachment[] = [];
-        if (rawAnswers.attachment_market_traction) {
-          newDocs.push({
-            id: `jf-supp-traction-${Date.now()}`,
-            name: rawAnswers.attachment_market_traction_name || 'Form2_Market_Traction_Audit.pdf',
-            type: 'application/pdf',
-            size: '2.8 MB',
-            url: rawAnswers.attachment_market_traction,
-            uploadedAt: new Date().toISOString().split('T')[0],
-          });
-        }
-        if (rawAnswers.attachment_future_plans || rawAnswers.attachment_financial_model) {
-          newDocs.push({
-            id: `jf-supp-plans-${Date.now()}`,
-            name: rawAnswers.attachment_future_plans_name || 'Form2_3Year_Commercial_Plan_Financials.xlsx',
-            type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            size: '1.9 MB',
-            url: rawAnswers.attachment_future_plans || rawAnswers.attachment_financial_model,
-            uploadedAt: new Date().toISOString().split('T')[0],
-          });
-        }
-        if (rawAnswers.attachment_loi || rawAnswers.attachment_customer_validation) {
-          newDocs.push({
-            id: `jf-supp-loi-${Date.now()}`,
-            name: rawAnswers.attachment_loi_name || 'Form2_Customer_LOIs_Contracts.pdf',
-            type: 'application/pdf',
-            size: '1.4 MB',
-            url: rawAnswers.attachment_loi || rawAnswers.attachment_customer_validation,
-            uploadedAt: new Date().toISOString().split('T')[0],
-          });
-        }
-
-        const supplementaryItem: SupplementarySubmission = {
-          id: `supp-${Date.now()}`,
-          formId: payload?.formID || 'jf-stage-2-due-diligence',
-          formTitle: rawAnswers.form_title || 'Stage 2 Supplementary Due Diligence (Market Traction & Future Plans)',
-          submittedAt: new Date().toISOString(),
-          data: rawAnswers,
-          documents: newDocs,
-        };
-
+        const { supplementaryItem, newDocs } = buildForm2SupplementaryPayload(payload, rawAnswers);
         const existingDocs = existingApp.documents || [];
         const existingSupp = existingApp.supplementarySubmissions || [];
 
@@ -425,7 +1184,6 @@ export class GrantStore {
             : `[${new Date().toLocaleDateString()}] Form 2 Received: Market traction & future plans submitted.`,
         });
 
-        // Dispatch alert email to assigned analyst
         this.dispatchEmail({
           applicationId: existingApp.id,
           companyName: existingApp.company.name,
@@ -433,7 +1191,7 @@ export class GrantStore {
           recipientName: existingApp.assignedAnalystName || 'Lead Grant Analyst',
           recipientRole: 'analyst',
           subject: `Stage 2 Due Diligence Form Submitted: ${existingApp.company.name} [${existingApp.id}]`,
-          body: `Dear ${existingApp.assignedAnalystName || 'Lead Grant Analyst'},\n\nThe applicant for ${existingApp.company.name} (${existingApp.id}) has successfully completed and submitted Form 2 (Supplementary Due Diligence).\n\nKey Information Captured in Form 2:\n- Commercial Market Traction: ${rawAnswers.market_traction_summary || 'Submitted with verified metrics'}\n- 3-Year Future Revenue Target: ${rawAnswers.future_plan_summary || 'Detailed expansion roadmap provided'}\n- Supplementary Attachments: ${newDocs.length > 0 ? newDocs.map(d => d.name).join(', ') : 'Direct upload attachments'}\n\nThe dossier has been automatically updated and linked to their primary Form 1 record.\n\nCommercialize Grant Operations Desk`,
+          body: `Dear ${existingApp.assignedAnalystName || 'Lead Grant Analyst'},\n\nThe applicant for ${existingApp.company.name} (${existingApp.id}) has successfully completed and submitted Form 2 (Supplementary Due Diligence).\n\nKey Information Captured in Form 2:\n- Commercial Market Traction: ${rawAnswers.market_traction_summary || 'Submitted with verified metrics'}\n- 3-Year Future Revenue Target: ${rawAnswers.future_plan_summary || 'Detailed expansion roadmap provided'}\n- Supplementary Attachments: ${newDocs.length > 0 ? newDocs.map((d) => d.name).join(', ') : 'Direct upload attachments'}\n\nThe dossier has been automatically updated and linked to their primary Form 1 record.\n\nCommercialize Grant Operations Desk`,
           templateType: 'SHORTLIST_ANALYST_ALERT',
         });
 
@@ -441,408 +1199,36 @@ export class GrantStore {
       }
     }
 
-    // 2. Otherwise: Form 1 New Intake Application (Jotform 263282989040060 + legacy fallback)
-    const parseJotformDate = (val: any, fallback: string): string => {
-      if (!val) return fallback;
-      if (typeof val === 'string') return val;
-      if (typeof val === 'object') {
-        const y = String(val.year || '2026').padStart(4, '0');
-        const m = String(val.month || '01').padStart(2, '0');
-        const d = String(val.day || '01').padStart(2, '0');
-        return `${y}-${m}-${d}`;
-      }
-      return fallback;
-    };
+    // 2. Form 1 New Intake Application (Jotform 263282989040060 + legacy fallback)
+    const form1Payload = buildForm1ApplicationInput(payload, rawAnswers, incomingAppId);
 
-    const parseNumber = (val: any, fallback = 0): number => {
-      if (val === undefined || val === null || val === '') return fallback;
-      const cleaned = String(val).replace(/[^0-9.-]/g, '');
-      const num = parseFloat(cleaned);
-      return Number.isFinite(num) ? num : fallback;
-    };
-
-    const extractLevel = (val: any, min: number, max: number, fallback: number): number => {
-      if (typeof val === 'number' && val >= min && val <= max) return val;
-      if (typeof val === 'string') {
-        const match = val.match(/\b([1-9])\b/);
-        if (match) {
-          const n = parseInt(match[1], 10);
-          if (n >= min && n <= max) return n;
-        }
-      }
-      return fallback;
-    };
-
-    const extractUploadDocs = (
-      val: any,
-      section: DocumentAttachment['section'],
-      defaultPrefix: string
-    ): DocumentAttachment[] => {
-      if (!val) return [];
-      const urls = Array.isArray(val) ? val : [val];
-      return urls
-        .filter((u) => typeof u === 'string' && u.trim().length > 0)
-        .map((url, idx) => {
-          const rawName = decodeURIComponent(url.split('/').pop() || `${defaultPrefix}_${idx + 1}.pdf`);
-          return {
-            id: `jf-doc-${Date.now()}-${Math.floor(Math.random() * 10000)}-${idx}`,
-            name: rawName,
-            type: rawName.toLowerCase().endsWith('.xlsx')
-              ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-              : 'application/pdf',
-            size: 'Uploaded via Jotform',
-            section,
-            url,
-            uploadedAt: new Date().toISOString().split('T')[0],
-          };
-        });
-    };
-
-    // Section A: Pemohon & Organisasi
-    const applicantName =
-      rawAnswers.q5_namaPermohon ||
-      rawAnswers.applicant_name ||
-      rawAnswers.fullName ||
-      'Azizul Bin Rahim';
-    const companyName =
-      rawAnswers.q9_namaOrganisasi ||
-      rawAnswers.company_name ||
-      rawAnswers.companyName ||
-      rawAnswers.q3_companyName ||
-      'Jotform Applicant Enterprise';
-    const designation = rawAnswers.q10_jawatan || rawAnswers.designation || 'Managing Director & Lead Innovator';
-    const email = rawAnswers.q11_alamatEmel || rawAnswers.email || 'azizul@enterprise-demo.my';
-    const phone = rawAnswers.q12_nomborTelefon || rawAnswers.phone || '+60 12-984 2190';
-    const organizationCategory = (rawAnswers.q13_kategoriOrganisasi ||
-      rawAnswers.organization_category ||
-      'Syarikat Pemula (Startup)') as OrganizationCategory;
-    const ssm =
-      rawAnswers.q14_nomborPendaftaran ||
-      rawAnswers.ssm_number ||
-      rawAnswers.ssmNumber ||
-      '202401099231 (1509281-U)';
-    const incorporationDate = parseJotformDate(rawAnswers.q15_tarikhPenubuhan, '2022-05-15');
-    const incorporationYear = parseInt(incorporationDate.slice(0, 4), 10) || 2022;
-    const address =
-      rawAnswers.q16_alamatBerdaftar ||
-      rawAnswers.address ||
-      'Level 5, Menara Innovation, Jalan Tun Razak, 50400 Kuala Lumpur';
-    const registeredStateRaw = rawAnswers.q17_alamatNegeri || rawAnswers.state || 'Selangor';
-    const state = normalizeMalaysianState(registeredStateRaw);
-    const website = rawAnswers.q18_lamanSesawang || rawAnswers.website || '';
-    const industry = rawAnswers.q19_industri || rawAnswers.industry || 'Pertanian';
-    const sector = rawAnswers.sector || mapIndustryToMacroSector(industry);
-    const bumiputeraStatus: 'Ya' | 'Tidak' =
-      rawAnswers.q21_statusBumiputera === 'Tidak' ? 'Tidak' : 'Ya';
-    const hasIp: 'Ya' | 'Tidak' = rawAnswers.q22_adakahAnda === 'Tidak' ? 'Tidak' : 'Ya';
-    const ipOwner = rawAnswers.q23_siapakahPemilik || rawAnswers.ip_owner || companyName;
-
-    // Section B: Entiti Tempatan - Pemilikan Saham
-    const shareMatrix = rawAnswers.q36_kategoriPemegang || {};
-    const getShareRowVal = (rowIdx: number, rowLabel: string): number => {
-      if (Array.isArray(shareMatrix)) {
-        return parseNumber(shareMatrix[rowIdx]?.[0] ?? shareMatrix[rowIdx], 0);
-      }
-      if (shareMatrix && typeof shareMatrix === 'object') {
-        const byLabel = shareMatrix[rowLabel];
-        if (byLabel !== undefined) {
-          return parseNumber(Array.isArray(byLabel) ? byLabel[0] : Object.values(byLabel)[0], 0);
-        }
-        const byIndex = shareMatrix[String(rowIdx)];
-        if (byIndex !== undefined) {
-          return parseNumber(Array.isArray(byIndex) ? byIndex[0] : Object.values(byIndex)[0], 0);
-        }
-      }
-      return 0;
-    };
-
-    const malaysianIndividualPct = getShareRowVal(0, 'Pemegang saham individu warganegara Malaysia') || 80;
-    const foreignIndividualPct = getShareRowVal(1, 'Pemegang saham individu warga asing');
-    const corporateShareholderPct = getShareRowVal(2, 'Pemegang saham korporat') || 20;
-    const totalShareholdingPct = parseNumber(
-      rawAnswers.q38_jumlah38,
-      malaysianIndividualPct + foreignIndividualPct + corporateShareholderPct
-    );
-    const corpShareName = rawAnswers.q40_namaPemegang || '';
-    const corpShareCountry = rawAnswers.q41_negaraPemerbadanan || 'Malaysia';
-    const corpShareReg = rawAnswers.q42_nomborPendaftaran42 || '';
-    const corpSharePct = parseNumber(rawAnswers.q43_peratusanPegangan, corporateShareholderPct);
-    const corpHasControl: 'Ya' | 'Tidak' = rawAnswers.q44_adakahPemegang === 'Ya' ? 'Ya' : 'Tidak';
-    const majorityMalaysianOwned: 'Ya' | 'Tidak' =
-      rawAnswers.q45_adakahSyarikat === 'Tidak' ? 'Tidak' : 'Ya';
-
-    // Section C: Kesediaan Teknologi (TRL)
-    const demonstratedInOperationalEnv: 'Ya' | 'Tidak' =
-      rawAnswers.q48_adakahPrototaip === 'Tidak' ? 'Tidak' : 'Ya';
-    const demoLocation = rawAnswers.q49_diManakah || 'Persekitaran operasi';
-    const demoDate = parseJotformDate(rawAnswers.q50_bilakahDemonstrasi, new Date().toISOString().split('T')[0]);
-    const demoWitnesses = rawAnswers.q51_siapakahYang || 'Pelanggan';
-    const demoOutcome =
-      rawAnswers.q52_apakahYang ||
-      rawAnswers.description ||
-      'Demonstrasi prototaip dijalankan bersama rakan industri dan disahkan berfungsi dalam persekitaran operasi.';
-    const trl = extractLevel(rawAnswers.q54_apakahTahap || rawAnswers.trl, 1, 9, 7) as TRLLevel;
-    const trlMeta = TRL_LEVEL_OPTIONS.find((t) => t.level === trl);
-    const trlStatement =
-      typeof rawAnswers.q54_apakahTahap === 'string' && rawAnswers.q54_apakahTahap.includes('TRL')
-        ? rawAnswers.q54_apakahTahap
-        : trlMeta?.fullJotformValue || `TRL ${trl}`;
-
-    // Section D: Kesediaan Komersial (CRL)
-    const identifiedTargetSegment: 'Ya' | 'Tidak' =
-      rawAnswers.q56_adakahAnda56 === 'Tidak' ? 'Tidak' : 'Ya';
-    const testedWithCustomers: 'Ya' | 'Tidak' =
-      rawAnswers.q57_adakahPenyelesaian === 'Tidak' ? 'Tidak' : 'Ya';
-    const customersEngagedCount = parseNumber(rawAnswers.q58_bilanganBakal, 5);
-    const marketValidationActivity = rawAnswers.q59_apakahAktiviti || 'Projek rintis';
-    const marketValidationOutcome =
-      rawAnswers.q60_apakahHasil ||
-      'Pengesahan keperluan pasaran diperoleh daripada bakal pelanggan dan ujian rintis awal.';
-    const crl = extractLevel(rawAnswers.q63_apakahTahap63 || rawAnswers.crl, 1, 9, 6) as CRLLevel;
-    const crlMeta = CRL_LEVEL_OPTIONS.find((c) => c.level === crl);
-    const crlStatement =
-      typeof rawAnswers.q63_apakahTahap63 === 'string' && rawAnswers.q63_apakahTahap63.includes('CRL')
-        ? rawAnswers.q63_apakahTahap63
-        : crlMeta?.fullJotformValue || `CRL ${crl}`;
-
-    // Section E: Anggaran Peruntukan Pembiayaan & Justifikasi
-    const budgetMatrix = rawAnswers.q65_kategoriPerbelanjaan || {};
-    const parsedBudgetRows: FundBreakdownItem[] = [];
-    DP_BUDGET_CATEGORIES.forEach((catName, idx) => {
-      let rowVal: any = null;
-      if (Array.isArray(budgetMatrix)) {
-        rowVal = budgetMatrix[idx];
-      } else if (budgetMatrix && typeof budgetMatrix === 'object') {
-        rowVal = budgetMatrix[catName] || budgetMatrix[String(idx)];
-      }
-      if (rowVal) {
-        const cols = Array.isArray(rowVal) ? rowVal : Object.values(rowVal);
-        const amt = parseNumber(cols[0], 0);
-        const planned = String(cols[1] || '').trim();
-        const notes = String(cols[2] || '').trim();
-        if (amt > 0 || planned || notes) {
-          parsedBudgetRows.push({
-            category: catName,
-            amount: amt,
-            percentage: 0,
-            plannedActivities: planned,
-            notes,
-          });
-        }
-      }
-    });
-
-    const sumFromMatrix = parsedBudgetRows.reduce((s, r) => s + r.amount, 0);
-    const fundingRequested = parseNumber(
-      rawAnswers.q66_jumlahPembiayaan || rawAnswers.funding_requested || rawAnswers.grant_amount,
-      sumFromMatrix > 0 ? sumFromMatrix : 650000
-    );
-
-    const finalBreakdown: FundBreakdownItem[] =
-      parsedBudgetRows.length > 0
-        ? parsedBudgetRows.map((item) => ({
-            ...item,
-            percentage: fundingRequested > 0 ? Math.round((item.amount / fundingRequested) * 100) : 0,
-          }))
-        : [
-            {
-              category: 'Pembangunan Projek',
-              amount: Math.round(fundingRequested * 0.45),
-              percentage: 45,
-              plannedActivities: 'Penambahbaikan prototaip & peralatan pengkomersialan',
-            },
-            {
-              category: 'Pengkomersialan',
-              amount: Math.round(fundingRequested * 0.30),
-              percentage: 30,
-              plannedActivities: 'Ujian rintis komersial & kemasukan pasaran',
-            },
-            {
-              category: 'Pelesenan dan Pensijilan',
-              amount: Math.round(fundingRequested * 0.25),
-              percentage: 25,
-              plannedActivities: 'Pematuhan standard & pensijilan SIRIM / pengawal selia',
-            },
-          ];
-
-    const techAndReasonDP =
-      rawAnswers.q68_terangkanTeknologi ||
-      rawAnswers.description ||
-      'Teknologi dibangunkan bagi keperluan industri tempatan dan memerlukan Dana Pengkomersialan (DP) untuk peningkatan kapasiti pengeluaran serta pensijilan komersial.';
-    const commercializationGap =
-      rawAnswers.q69_huraikanJurang ||
-      'Jurang pengkomersialan merangkumi kos pensijilan standard industri serta pelesenan sebelum produk dapat dipasarkan secara meluas.';
-
-    // Section F: Perakuan & Upload Files
-    const declarationDate = parseJotformDate(
-      rawAnswers.q80_tarikh,
-      new Date().toISOString().split('T')[0]
-    );
-    const declarations = {
-      rightToSubmitTech: Boolean(rawAnswers.q71_hakUntuk ?? true),
-      conflictOfInterest: Boolean(rawAnswers.q72_konflikKepentingan ?? true),
-      noDoubleFunding: Boolean(rawAnswers.q73_tuntutanPembiayaan ?? true),
-      dueDiligenceConsent: Boolean(rawAnswers.q74_usahaWajar ?? true),
-      accuracyDeclaration: Boolean(rawAnswers.q75_pengisytiharanKetepatan ?? true),
-      pdpaConsent: Boolean(rawAnswers.q77_persetujuanPdpa ?? true),
-      authorizedSignatory: Boolean(rawAnswers.q78_penandatanganYang ?? true),
-      declarationDate,
-    };
-
-    const uploadedDocs: DocumentAttachment[] = [
-      ...extractUploadDocs(rawAnswers.q53_dokumenSokongan, 'TRL (Section C)', 'TRL_Bukti_Sokongan'),
-      ...extractUploadDocs(rawAnswers.q61_dokumenSokongan61, 'CRL (Section D)', 'CRL_Bukti_Pasaran'),
-      ...extractUploadDocs(rawAnswers.q81_copSyarikat, 'Company Stamp (Section F)', 'Cop_Syarikat_Kebenaran'),
-      ...extractUploadDocs(rawAnswers.attachment_pitch_deck, 'General', 'Jotform_PitchDeck'),
-      ...extractUploadDocs(rawAnswers.attachment_ssm, 'General', 'Jotform_SSM'),
-    ];
-
-    if (uploadedDocs.length === 0) {
-      uploadedDocs.push(
-        {
-          id: `jf-doc-${Date.now()}`,
-          name: 'Dokumen_Sokongan_TRL_Form1.pdf',
-          type: 'application/pdf',
-          size: '3.1 MB',
-          section: 'TRL (Section C)',
-          url: 'https://files.jotform.com/uploads/TRL_Supporting_Report.pdf',
-          uploadedAt: new Date().toISOString().split('T')[0],
-        },
-        {
-          id: `jf-doc-crl-${Date.now() + 1}`,
-          name: 'Dokumen_Pengesahan_Pasaran_CRL.pdf',
-          type: 'application/pdf',
-          size: '2.2 MB',
-          section: 'CRL (Section D)',
-          url: 'https://files.jotform.com/uploads/CRL_Customer_Validation.pdf',
-          uploadedAt: new Date().toISOString().split('T')[0],
-        },
-        {
-          id: `jf-doc-stamp-${Date.now() + 2}`,
-          name: 'Cop_Syarikat_Pengesahan_Rasmi.pdf',
-          type: 'application/pdf',
-          size: '0.8 MB',
-          section: 'Company Stamp (Section F)',
-          url: 'https://files.jotform.com/uploads/Company_Stamp_Auth.pdf',
-          uploadedAt: new Date().toISOString().split('T')[0],
-        }
+    if (incomingAppId) {
+      const existingSameId = this.getApplications().find(
+        (a) => a.id.toLowerCase() === incomingAppId.toLowerCase()
       );
+      if (existingSameId) {
+        return (
+          this.updateApplication(existingSameId.id, {
+            ...form1Payload,
+            id: existingSameId.id,
+            status: existingSameId.status,
+            supplementarySubmissions: existingSameId.supplementarySubmissions,
+          }) || existingSameId
+        );
+      }
     }
 
-    const turnover = parseNumber(rawAnswers.annual_turnover || rawAnswers.turnover, 850000);
-    let tier: any = '< RM500K';
-    if (turnover >= 5000000) tier = '> RM5M';
-    else if (turnover >= 2000000) tier = 'RM2M - RM5M';
-    else if (turnover >= 500000) tier = 'RM500K - RM2M';
-
-    const productName =
-      rawAnswers.product_name ||
-      rawAnswers.innovationTitle ||
-      `${companyName} — ${industry} Innovation`;
-
-    return this.createApplication({
-      submissionSource: 'jotform_webhook',
-      jotformSubmissionId: payload?.submissionID || `JF-${Date.now()}`,
-      status: 'submitted',
-      company: {
-        name: companyName,
-        ssmNumber: ssm,
-        incorporationYear,
-        incorporationDate,
-        organizationCategory,
-        state,
-        registeredStateRaw,
-        city: rawAnswers.city || state,
-        annualTurnover: turnover,
-        turnoverTier: tier,
-        paidUpCapital: Math.round(turnover * 0.25),
-        employeeCount: parseNumber(rawAnswers.employee_count, 10),
-        sector: sector as any,
-        industry,
-        website,
-        address,
-        bumiputeraStatus,
-        ownership: {
-          malaysianIndividualPct,
-          foreignIndividualPct,
-          corporateShareholderPct,
-          totalShareholdingPct,
-          majorityMalaysianOwned,
-          corporateShareholder: corpShareName
-            ? {
-                name: corpShareName,
-                countryOfIncorporation: corpShareCountry,
-                registrationNo: corpShareReg,
-                equityPercent: corpSharePct,
-                hasControlOverApplicant: corpHasControl,
-              }
-            : undefined,
-        },
-      },
-      applicant: {
-        fullName: applicantName,
-        designation,
-        email,
-        phone,
-        identificationNo: rawAnswers.identification_no || 'Verified via Jotform',
-      },
-      technology: {
-        productName,
-        tagline: `${organizationCategory} · ${industry}`,
-        trlLevel: trl,
-        productDescription: techAndReasonDP,
-        hasIp,
-        ipOwner,
-        ipStatus: hasIp === 'Ya' ? 'Patent Pending' : 'None',
-        productionReadiness: demoOutcome,
-        currentCapacity: `Demonstrated at ${demoLocation} (${demoDate})`,
-        targetMilestones: finalBreakdown
-          .filter((b) => b.plannedActivities)
-          .map((b) => `${b.category}: ${b.plannedActivities}`),
-        trlValidation: {
-          demonstratedInOperationalEnv,
-          demoLocation,
-          demoDate,
-          demoWitnesses,
-          demoOutcome,
-          trlStatement,
-        },
-        crlValidation: {
-          crlLevel: crl,
-          crlStatement,
-          identifiedTargetSegment,
-          testedWithCustomers,
-          customersEngagedCount,
-          marketValidationActivity,
-          marketValidationOutcome,
-        },
-      },
-      market: {
-        targetMarket: marketValidationActivity,
-        targetCustomerProfile: `${customersEngagedCount} bakal pelanggan terlibat (${marketValidationActivity})`,
-        tamSamSom: `CRL ${crl} · Disahkan bersama ${customersEngagedCount} pelanggan sasaran`,
-        fundingRequested,
-        utilizationBreakdown: finalBreakdown,
-        justification: {
-          techAndReasonDP,
-          commercializationGap,
-        },
-        revenueModel: commercializationGap,
-        exportPotential: true,
-        exportTargetCountries: ['Singapore', 'Indonesia'],
-      },
-      declarations,
-      documents: uploadedDocs,
-      formData: rawAnswers,
-    });
+    return this.createApplication(form1Payload);
   }
 
   static resetToDefault(): void {
     localStorage.removeItem(STORAGE_KEYS.APPLICATIONS);
     localStorage.removeItem(STORAGE_KEYS.NOTIFICATIONS);
     localStorage.removeItem(STORAGE_KEYS.BASELINE);
+    localStorage.removeItem(STORAGE_KEYS.ANALYSTS);
     this.saveApplications(INITIAL_APPLICATIONS);
     this.saveNotifications(INITIAL_NOTIFICATIONS);
     this.setBaselineThreshold(DEFAULT_BASELINE);
+    this.saveAnalysts(MOCK_ANALYSTS);
   }
 }

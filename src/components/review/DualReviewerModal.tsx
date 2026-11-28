@@ -570,7 +570,11 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
 
           {activeTab === 'overview' && (
             <div className="space-y-5 text-xs text-slate-700">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-4 border border-slate-200 rounded-lg">
+              <div>
+                <h4 className="font-bold text-slate-900 mb-1">
+                  Section A &amp; B: Applicant, Organisation &amp; Shareholding Profile
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 p-4 border border-slate-200 rounded-lg">
                 <div>
                   <span className="text-slate-500 block">Organization &amp; Category:</span>
                   <span className="font-semibold text-slate-900">{application.company.name}</span>
@@ -610,6 +614,7 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
                     RM {application.company.annualTurnover.toLocaleString()} ({application.company.turnoverTier})
                   </span>
                 </div>
+              </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -669,7 +674,7 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
               </div>
 
               <div>
-                <h4 className="font-bold text-slate-900 mb-1">Section E: DP Budget Allocation &amp; Funding Justification (Max RM 1,000,000)</h4>
+                <h4 className="font-bold text-slate-900 mb-1">Section E: DP Budget Allocation (Max RM 1,000,000)</h4>
                 <div className="p-3 border border-slate-200 rounded bg-white space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-slate-500">Total DP Funding Requested:</span>
@@ -678,7 +683,7 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
                     </span>
                   </div>
                   <div className="space-y-1.5 pt-1 border-t border-slate-100">
-                    <span className="font-semibold text-slate-700 block">6-Category DP Breakdown:</span>
+                    <span className="font-semibold text-slate-700 block">6-Category DP Breakdown (q65):</span>
                     {application.market.utilizationBreakdown.map((item, idx) => (
                       <div key={idx} className="flex flex-wrap justify-between gap-2 text-slate-600 border-b border-slate-50 pb-1">
                         <div>
@@ -691,23 +696,27 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
                       </div>
                     ))}
                   </div>
-                  {application.market.justification && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-100 text-[11px]">
-                      <div className="bg-slate-50 p-2 rounded border border-slate-100">
-                        <span className="font-bold text-slate-700 block mb-0.5">Tech &amp; DP Rationale (q68):</span>
-                        <p className="text-slate-600">{application.market.justification.techAndReasonDP}</p>
-                      </div>
-                      <div className="bg-slate-50 p-2 rounded border border-slate-100">
-                        <span className="font-bold text-slate-700 block mb-0.5">Commercialization Gap (q69):</span>
-                        <p className="text-slate-600">{application.market.justification.commercializationGap}</p>
-                      </div>
-                    </div>
-                  )}
                 </div>
               </div>
 
+              {application.market.justification && (
+                <div>
+                  <h4 className="font-bold text-slate-900 mb-1">Section F: Funding Justification (q68 &amp; q69)</h4>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
+                    <div className="bg-white p-3 rounded border border-slate-200">
+                      <span className="font-bold text-slate-700 block mb-1">Tech &amp; DP Rationale (q68):</span>
+                      <p className="text-slate-600 leading-relaxed">{application.market.justification.techAndReasonDP}</p>
+                    </div>
+                    <div className="bg-white p-3 rounded border border-slate-200">
+                      <span className="font-bold text-slate-700 block mb-1">Commercialization Gap (q69):</span>
+                      <p className="text-slate-600 leading-relaxed">{application.market.justification.commercializationGap}</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div>
-                <h4 className="font-bold text-slate-900 mb-1">Document Attachments ({application.documents.length})</h4>
+                <h4 className="font-bold text-slate-900 mb-1">Section G: Declaration Status &amp; Document Attachments ({application.documents.length})</h4>
                 <div className="space-y-1.5">
                   {application.documents.map((doc) => (
                     <div key={doc.id} className="flex items-center justify-between p-2 border border-slate-200 rounded bg-white">

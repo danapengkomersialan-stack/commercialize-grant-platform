@@ -1,4 +1,4 @@
-import { IndustrySector, MalaysianState, OrganizationCategory } from '../types/grant';
+import type { IndustrySector, MalaysianState, OrganizationCategory } from '../types/grant.ts';
 
 export const JOTFORM_FORM_1_ID = '263282989040060';
 export const JOTFORM_FORM_1_URL = 'https://mranti.jotform.com/263282989040060';
@@ -91,13 +91,139 @@ export const JOTFORM_INDUSTRIES: string[] = [
   'Industri Halal',
 ];
 
+export function normalizeOrganizationCategory(input?: string): OrganizationCategory {
+  if (!input) return 'Syarikat Pemula (Startup)';
+  const val = input.trim().toLowerCase();
+  if (val.includes('pemula') || val.includes('startup')) {
+    return 'Syarikat Pemula (Startup)';
+  }
+  if (val === 'pks' || val.includes('sme') || val.includes('small and medium') || val.includes('perusahaan kecil')) {
+    return 'PKS';
+  }
+  if (
+    val.includes('universiti') ||
+    val.includes('university') ||
+    val.includes('penyelidikan') ||
+    val.includes('research institute') ||
+    val.includes('spin-off') ||
+    val.includes('spinoff')
+  ) {
+    return 'Syarikat Terbitan Universiti atau Institusi Penyelidikan';
+  }
+  if (val.includes('pasukan') || val.includes('research team')) {
+    return 'Pasukan Penyelidik';
+  }
+  return 'Syarikat Pemula (Startup)';
+}
+
+export function parseYesNoBilingual(val: any, fallback: 'Ya' | 'Tidak' = 'Ya'): 'Ya' | 'Tidak' {
+  if (val === undefined || val === null || val === '') return fallback;
+  if (typeof val === 'boolean') return val ? 'Ya' : 'Tidak';
+  const clean = String(val).trim().toLowerCase();
+  if (
+    clean === 'tidak' ||
+    clean === 'no' ||
+    clean === 'n' ||
+    clean === 'false' ||
+    clean === '0' ||
+    clean.startsWith('tidak') ||
+    clean.startsWith('no ')
+  ) {
+    return 'Tidak';
+  }
+  if (
+    clean === 'ya' ||
+    clean === 'yes' ||
+    clean === 'y' ||
+    clean === 'true' ||
+    clean === '1' ||
+    clean.startsWith('ya') ||
+    clean.startsWith('yes')
+  ) {
+    return 'Ya';
+  }
+  return fallback;
+}
+
+export const BILINGUAL_SHAREHOLDING_ROW_ALIASES: {
+  key: 'malaysianIndividual' | 'foreignIndividual' | 'corporate';
+  aliases: string[];
+}[] = [
+  {
+    key: 'malaysianIndividual',
+    aliases: [
+      'pemegang saham individu warganegara malaysia',
+      'malaysian individual shareholder',
+      'malaysian citizen individual',
+      'local individual',
+    ],
+  },
+  {
+    key: 'foreignIndividual',
+    aliases: [
+      'pemegang saham individu warga asing',
+      'foreign individual shareholder',
+      'non-malaysian individual',
+      'foreign citizen',
+    ],
+  },
+  {
+    key: 'corporate',
+    aliases: [
+      'pemegang saham korporat',
+      'corporate shareholder',
+      'company shareholder',
+    ],
+  },
+];
+
+export const BILINGUAL_BUDGET_CATEGORY_ALIASES: {
+  canonical: (typeof DP_BUDGET_CATEGORIES)[number];
+  labelEn: string;
+  aliases: string[];
+}[] = [
+  {
+    canonical: 'Pembangunan Projek',
+    labelEn: 'Project Development',
+    aliases: ['pembangunan projek', 'project development'],
+  },
+  {
+    canonical: 'Pengkomersialan',
+    labelEn: 'Commercialization',
+    aliases: ['pengkomersialan', 'commercialization', 'commercialisation'],
+  },
+  {
+    canonical: 'Pelesenan dan Pensijilan',
+    labelEn: 'Licensing and Certification',
+    aliases: ['pelesenan dan pensijilan', 'licensing and certification', 'licensing & certification'],
+  },
+  {
+    canonical: 'Pembantu Penyelidik Siswazah (GRA)',
+    labelEn: 'Graduate Research Assistant (GRA)',
+    aliases: ['pembantu penyelidik siswazah', 'graduate research assistant', '(gra)'],
+  },
+  {
+    canonical: 'Pemecut Pengkomersialan Berstruktur (SCA)',
+    labelEn: 'Structured Commercialization Accelerator (SCA)',
+    aliases: ['pemecut pengkomersialan berstruktur', 'structured commercialization accelerator', 'structured commercialisation accelerator', '(sca)'],
+  },
+  {
+    canonical: 'Perkhidmatan Inovasi (IS)',
+    labelEn: 'Innovation Services (IS)',
+    aliases: ['perkhidmatan inovasi', 'innovation services', 'innovation service', '(is)'],
+  },
+];
+
 export function mapIndustryToMacroSector(industry?: string): IndustrySector {
   if (!industry) return 'Deep Tech & AI';
   const val = industry.trim().toLowerCase();
 
   if (
     val.includes('pertanian') ||
+    val.includes('agriculture') ||
     val.includes('makanan') ||
+    val.includes('food') ||
+    val.includes('beverage') ||
     val.includes('halal') ||
     val.includes('agritech')
   ) {
@@ -106,6 +232,8 @@ export function mapIndustryToMacroSector(industry?: string): IndustrySector {
   if (
     val.includes('perubatan') ||
     val.includes('kesihatan') ||
+    val.includes('medical') ||
+    val.includes('healthcare') ||
     val.includes('bioteknologi') ||
     val.includes('biotech') ||
     val.includes('health')
@@ -114,12 +242,21 @@ export function mapIndustryToMacroSector(industry?: string): IndustrySector {
   }
   if (
     val.includes('tenaga') ||
+    val.includes('renewable') ||
+    val.includes('energy') ||
     val.includes('alam sekitar') ||
+    val.includes('environment') ||
     val.includes('hijau') ||
+    val.includes('green') ||
     val.includes('minyak') ||
+    val.includes('oil') ||
     val.includes('automotif') ||
+    val.includes('automotive') ||
     val.includes('aeroangkasa') ||
+    val.includes('aerospace') ||
     val.includes('logistik') ||
+    val.includes('logistics') ||
+    val.includes('transportation') ||
     val.includes('clean energy')
   ) {
     return 'Clean Energy & Mobility';
@@ -127,10 +264,19 @@ export function mapIndustryToMacroSector(industry?: string): IndustrySector {
   if (
     val.includes('elektrik') ||
     val.includes('elektronik') ||
+    val.includes('electrical') ||
+    val.includes('electronics') ||
     val.includes('jentera') ||
+    val.includes('machinery') ||
+    val.includes('equipment') ||
     val.includes('kimia') ||
+    val.includes('chemical') ||
+    val.includes('petrochemical') ||
     val.includes('pembinaan') ||
+    val.includes('construction') ||
     val.includes('tekstil') ||
+    val.includes('textile') ||
+    val.includes('apparel') ||
     val.includes('manufacturing')
   ) {
     return 'Smart Manufacturing & IoT';
@@ -138,21 +284,37 @@ export function mapIndustryToMacroSector(industry?: string): IndustrySector {
   if (
     val.includes('kewangan') ||
     val.includes('perbankan') ||
+    val.includes('finance') ||
+    val.includes('banking') ||
     val.includes('e-dagang') ||
+    val.includes('e-commerce') ||
+    val.includes('ecommerce') ||
     val.includes('media') ||
     val.includes('hiburan') ||
+    val.includes('entertainment') ||
     val.includes('permainan') ||
+    val.includes('gaming') ||
     val.includes('seni') ||
+    val.includes('arts') ||
+    val.includes('crafts') ||
     val.includes('gaya hidup') ||
+    val.includes('lifestyle') ||
+    val.includes('fashion') ||
     val.includes('pemasaran') ||
+    val.includes('marketing') ||
+    val.includes('advertising') ||
     val.includes('fintech')
   ) {
     return 'Creative Multimedia & FinTech';
   }
   if (
     val.includes('teknologi maklumat') ||
+    val.includes('information technology') ||
+    val.includes('bpo') ||
     val.includes('telekomunikasi') ||
+    val.includes('telecommunication') ||
     val.includes('keselamatan') ||
+    val.includes('security') ||
     val.includes('deep tech')
   ) {
     return 'Deep Tech & AI';
@@ -341,42 +503,49 @@ export const FORM1_DECLARATION_ITEMS = [
     key: 'rightToSubmitTech' as const,
     jotformKey: 'q71_hakUntuk',
     title: 'Hak untuk mengemukakan teknologi (Right to Submit Technology)',
+    titleEn: 'Right to Submit Technology',
     text: 'Saya mengesahkan bahawa organisasi pemohon mempunyai hak yang sah untuk membangun, mengkomersialkan dan mengemukakan teknologi/inovasi ini bagi permohonan Dana Pengkomersialan (DP).',
   },
   {
     key: 'conflictOfInterest' as const,
     jotformKey: 'q72_konflikKepentingan',
     title: 'Konflik kepentingan (Conflict of Interest)',
+    titleEn: 'Conflict of Interest',
     text: 'Saya mengisytiharkan tiada sebarang konflik kepentingan yang tidak didedahkan melibatkan pengurusan, pemegang saham, penilai atau pihak berkaitan dalam permohonan ini.',
   },
   {
     key: 'noDoubleFunding' as const,
     jotformKey: 'q73_tuntutanPembiayaan',
     title: 'Tuntutan pembiayaan berganda (No Double Funding)',
+    titleEn: 'No Double Funding Claim',
     text: 'Saya mengesahkan bahawa komponen perbelanjaan yang dipohon di bawah Dana Pengkomersialan (DP) tidak menerima tuntutan atau pembiayaan berganda daripada mana-mana geran kerajaan atau agensi lain.',
   },
   {
     key: 'dueDiligenceConsent' as const,
     jotformKey: 'q74_usahaWajar',
     title: 'Usaha wajar, pemantauan dan pengesahan (Due Diligence & Verification)',
+    titleEn: 'Due Diligence, Monitoring & Verification',
     text: 'Saya bersetuju untuk memberikan kerjasama penuh bagi proses usaha wajar, lawatan tapak, pemantauan teknikal/kewangan dan pengesahan dokumen oleh MRANTI atau wakil yang dilantik.',
   },
   {
     key: 'accuracyDeclaration' as const,
     jotformKey: 'q75_pengisytiharanKetepatan',
     title: 'Pengisytiharan ketepatan maklumat (Accuracy Declaration)',
+    titleEn: 'Information Accuracy Declaration',
     text: 'Saya mengaku bahawa semua maklumat, peratusan pemilikan saham, tahap TRL/CRL, anggaran kos dan dokumen sokongan yang dikemukakan adalah benar, tepat dan terkini.',
   },
   {
     key: 'pdpaConsent' as const,
     jotformKey: 'q77_persetujuanPdpa',
     title: 'Persetujuan PDPA (Personal Data Protection Act)',
+    titleEn: 'PDPA Consent',
     text: 'Saya memberi persetujuan di bawah Akta Perlindungan Data Peribadi (PDPA) 2010 untuk pemprosesan maklumat pemohon dan syarikat bagi tujuan penilaian dan tadbir urus Dana Pengkomersialan.',
   },
   {
     key: 'authorizedSignatory' as const,
     jotformKey: 'q78_penandatanganYang',
     title: 'Penandatangan yang diberi kuasa (Authorized Signatory)',
+    titleEn: 'Authorized Signatory',
     text: 'Saya mengesahkan bahawa saya adalah wakil atau penandatangan yang diberi kuasa secara rasmi oleh pihak organisasi pemohon untuk mengemukakan borang pra-saringan ini.',
   },
 ];

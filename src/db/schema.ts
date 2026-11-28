@@ -133,6 +133,16 @@ export const grantSettings = pgTable('grant_settings', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+export const analysts = pgTable('analysts', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  email: text('email').notNull().unique(),
+  specialization: text('specialization').default('Commercial & Technical Due Diligence'),
+  activeCasesCount: integer('active_cases_count').notNull().default(0),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 // Relations
 export const companiesRelations = relations(companies, ({ many }) => ({
   applications: many(applications),

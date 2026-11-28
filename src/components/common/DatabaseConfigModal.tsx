@@ -121,14 +121,46 @@ CREATE TABLE IF NOT EXISTS application_documents (
     uploaded_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
--- 4. Enable Supabase RLS and Permissive Policy
+-- 4. Enable Supabase RLS and Permissive Policy for application_documents
 ALTER TABLE application_documents ENABLE ROW LEVEL SECURITY;
 DO $$ 
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'application_documents' AND policyname = 'Allow all access to application_documents') THEN
         CREATE POLICY "Allow all access to application_documents" ON application_documents FOR ALL USING (true) WITH CHECK (true);
     END IF;
-END $$;`;
+END $$;
+
+-- 5. Grant Analysts Directory Table (MRANTI Analysts)
+CREATE TABLE IF NOT EXISTS analysts (
+    id VARCHAR(50) PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    specialization VARCHAR(255) DEFAULT 'Commercial & Technical Due Diligence',
+    active_cases_count INTEGER DEFAULT 0 NOT NULL,
+    is_active BOOLEAN DEFAULT TRUE NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+ALTER TABLE analysts ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_analysts_email ON analysts(email);
+ALTER TABLE analysts ENABLE ROW LEVEL SECURITY;
+DO $$ 
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'analysts' AND policyname = 'Allow all access to analysts') THEN
+        CREATE POLICY "Allow all access to analysts" ON analysts FOR ALL USING (true) WITH CHECK (true);
+    END IF;
+END $$;
+
+-- 6. Seed Official MRANTI Analysts (Safe Idempotent Insert)
+INSERT INTO analysts (id, name, email, specialization, active_cases_count)
+VALUES
+    ('ana-01', 'Muhammad Hafiz Hamzah', 'muhammadhafiz.h@mranti.my', 'Commercial & Technical Due Diligence', 2),
+    ('ana-02', 'Nur Alya Batrisya Ismail', 'alya@mranti.my', 'Financial Modeling & Commercialization Readiness', 1),
+    ('ana-03', 'Badzlan Aiman Khan Beramkhan', 'badzlan.khan@mranti.my', 'Deep Tech & Industry Validation', 0),
+    ('ana-04', 'Suriana Hamzah', 'rossuriana@mranti.my', 'Grant Governance & IP Commercialization', 0),
+    ('ana-05', 'Sharienna Sharman', 'sharienna@mranti.my', 'Market Expansion & Enterprise Partnerships', 0),
+    ('ana-06', 'Muhammad Zulfikri bin Darus', 'zulfikri@mranti.my', 'Capex Audit & Operational Verification', 0)
+ON CONFLICT (email) DO NOTHING;`;
 
   const copyToClipboard = (text: string, key: string) => {
     navigator.clipboard.writeText(text);
@@ -301,7 +333,7 @@ END $$;`;
               <div className="border border-slate-200 rounded-xl overflow-hidden">
                 <div className="bg-slate-50 px-4 py-2.5 border-b border-slate-200 font-bold text-slate-800 text-xs flex justify-between items-center">
                   <span>Production PostgreSQL Table Catalog</span>
-                  <span className="text-[11px] font-normal text-slate-500">6 Relational Tables + Supabase RLS</span>
+                  <span className="text-[11px] font-normal text-slate-500">7 Relational Tables + Supabase RLS</span>
                 </div>
                 <div className="divide-y divide-slate-100 text-xs">
                   <div className="p-3 flex items-center justify-between">
@@ -309,26 +341,33 @@ END $$;`;
                       <strong className="text-slate-900 font-mono">companies</strong>
                       <span className="text-slate-500 block text-[11px]">SSM Number, Incorporation, Paid-up Capital, Turnover Tier, Sector</span>
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">13 columns</span>
+                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">18 columns</span>
                   </div>
                   <div className="p-3 flex items-center justify-between">
                     <div>
                       <strong className="text-slate-900 font-mono">applications</strong>
                       <span className="text-slate-500 block text-[11px]">Ref ID (CRG-2026-XXXX), Applicant Info, TRL, Capex, form_data JSONB, supplementary_submissions JSONB</span>
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">26 columns</span>
+                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">38 columns</span>
                   </div>
                   <div className="p-3 flex items-center justify-between">
                     <div>
                       <strong className="text-slate-900 font-mono">reviews</strong>
                       <span className="text-slate-500 block text-[11px]">5 Criteria Scores (1-10), 5 Section Remarks, Weighted Score %, Recommendation</span>
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">16 columns</span>
+                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">18 columns</span>
                   </div>
                   <div className="p-3 flex items-center justify-between">
                     <div>
                       <strong className="text-slate-900 font-mono">application_documents</strong>
                       <span className="text-slate-500 block text-[11px]">Pitch decks, SSM certs, audit reports, Jotform URLs, storage provider</span>
+                    </div>
+                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">8 columns</span>
+                  </div>
+                  <div className="p-3 flex items-center justify-between">
+                    <div>
+                      <strong className="text-slate-900 font-mono">analysts</strong>
+                      <span className="text-slate-500 block text-[11px]">MRANTI Analysts Directory (ID, Name, Email, Specialization, Active Status)</span>
                     </div>
                     <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">7 columns</span>
                   </div>
@@ -337,7 +376,7 @@ END $$;`;
                       <strong className="text-slate-900 font-mono">email_notifications</strong>
                       <span className="text-slate-500 block text-[11px]">Dispatched email audits for confirmations, reviewer invites, shortlists</span>
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">9 columns</span>
+                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">11 columns</span>
                   </div>
                   <div className="p-3 flex items-center justify-between">
                     <div>

@@ -3,6 +3,7 @@ import {
   GrantApplication,
   GrantStatus,
   IndustrySector,
+  AnalystProfile,
 } from '../../types/grant';
 import { MOCK_ANALYSTS, MOCK_REVIEWERS } from '../../data/mockData';
 import { GrantStore } from '../../services/grantStore';
@@ -44,6 +45,7 @@ import {
   Users,
   ClipboardCheck,
   AlertTriangle,
+  RefreshCw,
 } from 'lucide-react';
 import {
   FORM1_DECLARATION_ITEMS,
@@ -51,9 +53,11 @@ import {
   JOTFORM_FORM_1_URL,
   MAX_DP_FUNDING_RM,
 } from '../../constants/form1Config';
+import { AppLanguage, UI_COPY, formatYesNo } from '../../constants/i18n';
 
 interface GrantCRMProps {
   applications: GrantApplication[];
+  analysts?: AnalystProfile[];
   baselineThreshold: number;
   onUpdateBaseline: (val: number) => void;
   onOpenReviewModal: (app: GrantApplication) => void;
@@ -61,6 +65,9 @@ interface GrantCRMProps {
   onUpdateStatus: (appId: string, status: GrantStatus) => void;
   onOpenEmailCenterWithRecipient?: (app: GrantApplication) => void;
   onDataRefresh?: () => void;
+  onSyncFromSupabase?: () => Promise<any> | void;
+  isSyncingDb?: boolean;
+  lang?: AppLanguage;
 }
 
 const CRITERIA_METADATA = [
@@ -111,6 +118,7 @@ const PIPELINE_STAGES: { key: GrantStatus; label: string; countColor: string }[]
 
 export const GrantCRM: React.FC<GrantCRMProps> = ({
   applications,
+  analysts = MOCK_ANALYSTS,
   baselineThreshold,
   onUpdateBaseline,
   onOpenReviewModal,
@@ -118,7 +126,11 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
   onUpdateStatus,
   onOpenEmailCenterWithRecipient,
   onDataRefresh,
+  onSyncFromSupabase,
+  isSyncingDb = false,
+  lang = 'en',
 }) => {
+  const t = UI_COPY[lang].crm;
   const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterSector, setFilterSector] = useState<string>('all');
@@ -131,9 +143,9 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
     const payload = {
       submissionID: `supp-${Date.now()}`,
       formID: '241088492019',
-      application_id: app.id,
+      applicationId: app.id,
       rawRequest: {
-        application_id: app.id,
+        applicationId: app.id,
         form_title: 'Stage 2 Supplementary Due Diligence (Market Traction & Future Plans)',
         market_traction_summary: `Validated industrial pilot with 3 semiconductor fabs in Penang. Achieved RM 480,000 in early commercial membrane cartridges delivered, 100% client reorder rate over past 6 months.`,
         future_plan_summary: `3-Year Commercial Expansion: Scaled manufacturing output to 5,000 units/quarter, expanding distribution to Singapore & Vietnam, targeting RM 5.8M ARR by 2028.`,
@@ -179,7 +191,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search by Company, Product, Ref ID, Applicant..."
+              placeholder={t.searchPlaceholder}
               className="w-full text-xs pl-9 pr-3 py-2 border border-slate-200 rounded-md focus:ring-1 focus:ring-sky-500"
             />
           </div>
@@ -189,7 +201,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
             onChange={(e) => setFilterSector(e.target.value)}
             className="text-xs border border-slate-200 rounded-md px-3 py-2 bg-slate-50 font-medium text-slate-800"
           >
-            <option value="all">All Sectors ({applications.length})</option>
+            <option value="all">{t.allSectors} ({applications.length})</option>
             <option value="AgriTech & Food Security">AgriTech & Food Security</option>
             <option value="Deep Tech & AI">Deep Tech & AI</option>
             <option value="Clean Energy & Mobility">Clean Energy & Mobility</option>
@@ -202,8 +214,8 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
         {/* Shortlist Baseline Configurator */}
         <div className="flex items-center gap-4 bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-xs">
           <div>
-            <span className="font-semibold text-slate-700 block">Shortlist Baseline Threshold:</span>
-            <span className="text-[11px] text-slate-500">Auto-triggers Analyst assignment when composite &ge; baseline</span>
+            <span className="font-semibold text-slate-700 block">{t.baselineTitle}</span>
+            <span className="text-[11px] text-slate-500">{t.baselineSubtitle}</span>
           </div>
           <div className="flex items-center gap-2">
             <input
@@ -230,7 +242,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
               viewMode === 'kanban' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
             }`}
           >
-            Kanban Pipeline
+            {t.kanbanBtn}
           </button>
           <button
             type="button"
@@ -239,9 +251,22 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
               viewMode === 'table' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
             }`}
           >
-            Dense Table
+            {t.tableBtn}
           </button>
         </div>
+
+        {onSyncFromSupabase && (
+          <button
+            type="button"
+            onClick={() => onSyncFromSupabase()}
+            disabled={isSyncingDb}
+            title="Fetch latest Jotform & CRM applications from Supabase"
+            className="px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md flex items-center gap-1.5 transition-colors disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncingDb ? 'animate-spin' : ''}`} />
+            <span>{isSyncingDb ? 'Syncing...' : 'Sync Supabase'}</span>
+          </button>
+        )}
       </div>
 
       {/* KANBAN VIEW */}
@@ -257,11 +282,14 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
               return false;
             });
 
+            const stageLabel =
+              t.stages[col.key as keyof typeof t.stages] || col.label;
+
             return (
               <div key={col.key} className="bg-slate-100/70 border border-slate-200 rounded-lg p-3 flex flex-col min-w-[260px] max-h-[800px]">
                 {/* Column Header */}
                 <div className="flex items-center justify-between pb-3 border-b border-slate-200/80 mb-3">
-                  <span className="text-xs font-bold text-slate-900 truncate">{col.label}</span>
+                  <span className="text-xs font-bold text-slate-900 truncate">{stageLabel}</span>
                   <span className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded-full ${col.countColor}`}>
                     {colApps.length}
                   </span>
@@ -271,7 +299,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                 <div className="space-y-3 overflow-y-auto flex-1 pr-1">
                   {colApps.length === 0 ? (
                     <div className="p-4 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded bg-white/50">
-                      No applications in this phase
+                      {t.noAppsInPhase}
                     </div>
                   ) : (
                     colApps.map((app) => (
@@ -307,7 +335,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                               {app.compositeScore}% Score
                             </span>
                           ) : (
-                            <span className="text-[10px] text-slate-400">Scores pending</span>
+                            <span className="text-[10px] text-slate-400">{t.scoresPending}</span>
                           )}
                         </div>
 
@@ -315,17 +343,17 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                         <div className="pt-1 text-[11px] text-slate-500 space-y-0.5">
                           {app.reviewer1Score && app.reviewer2Score ? (
                             <div className="text-emerald-700 font-semibold flex items-center gap-1">
-                              <CheckCircle2 className="w-3 h-3" /> Both Reviewers Completed
+                              <CheckCircle2 className="w-3 h-3" /> {t.bothReviewersDone}
                             </div>
                           ) : (
                             <div className="text-amber-700 flex items-center gap-1">
-                              <Clock className="w-3 h-3" /> Reviewers: {app.reviewer1Score ? '1/2' : app.reviewer2Score ? '1/2' : '0/2'}
+                              <Clock className="w-3 h-3" /> {t.reviewersProgress}: {app.reviewer1Score ? '1/2' : app.reviewer2Score ? '1/2' : '0/2'}
                             </div>
                           )}
 
                           {app.assignedAnalystName && (
                             <div className="text-indigo-800 font-medium truncate">
-                              Analyst: {app.assignedAnalystName}
+                              {t.analystLabel}: {app.assignedAnalystName}
                             </div>
                           )}
                         </div>
@@ -337,7 +365,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                             onClick={() => onOpenReviewModal(app)}
                             className="py-1 px-2 text-[11px] font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 rounded border border-sky-200 text-center"
                           >
-                            Score Rubric
+                            {t.scoreRubricBtn}
                           </button>
                           <button
                             type="button"
@@ -349,7 +377,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                             title="View Full Application Dossier (Form 1 & Form 2)"
                           >
                             <Eye className="w-3.5 h-3.5 text-sky-600" />
-                            <span>Form 1 & 2</span>
+                            <span>{t.viewDossierBtn}</span>
                           </button>
                         </div>
                       </div>
@@ -369,15 +397,15 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
             <table className="w-full text-xs text-left">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase font-semibold">
                 <tr>
-                  <th className="p-3">Ref ID</th>
-                  <th className="p-3">Company & Innovation</th>
-                  <th className="p-3">Sector / Industry</th>
-                  <th className="p-3">Org Category</th>
-                  <th className="p-3">TRL / CRL</th>
-                  <th className="p-3 text-right">Requested (Max RM1M)</th>
-                  <th className="p-3 text-center">Composite Score</th>
-                  <th className="p-3">Status</th>
-                  <th className="p-3 text-right">Actions</th>
+                  <th className="p-3">{t.tableHeaders.refId}</th>
+                  <th className="p-3">{t.tableHeaders.company}</th>
+                  <th className="p-3">{t.tableHeaders.sector}</th>
+                  <th className="p-3">{t.tableHeaders.category}</th>
+                  <th className="p-3">{t.tableHeaders.trlCrl}</th>
+                  <th className="p-3 text-right">{t.tableHeaders.requested}</th>
+                  <th className="p-3 text-center">{t.tableHeaders.score}</th>
+                  <th className="p-3">{t.tableHeaders.status}</th>
+                  <th className="p-3 text-right">{t.tableHeaders.actions}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-800">
@@ -434,7 +462,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                           onClick={() => onOpenReviewModal(app)}
                           className="px-2 py-1 text-[11px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 rounded hover:bg-sky-100"
                         >
-                          Review
+                          {t.reviewBtn}
                         </button>
                         <button
                           type="button"
@@ -446,7 +474,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                           title="View Full Form 1 & Form 2 Submissions"
                         >
                           <Eye className="w-3.5 h-3.5 text-sky-600" />
-                          <span>View Form 1 & 2</span>
+                          <span>{t.viewFullBtn}</span>
                         </button>
                       </div>
                     </td>
@@ -526,18 +554,18 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
               {/* Navigation Tabs */}
               <div className="flex items-center gap-1 border-b border-slate-200 -mb-5 pt-1 overflow-x-auto text-xs font-semibold">
                 {[
-                  { key: 'overview', label: '📑 Consolidated Overview' },
-                  { key: 'form1', label: '📋 Form 1: Intake Information' },
-                  { key: 'scoring', label: '⚖️ Reviewer Scorecard' },
+                  { key: 'overview', label: t.tabs.overview },
+                  { key: 'form1', label: t.tabs.form1 },
+                  { key: 'scoring', label: t.tabs.scoring },
                   {
                     key: 'form2',
-                    label: `📊 Form 2: Due Diligence ${
+                    label: `${t.tabs.form2} ${
                       selectedAppForDetail.supplementarySubmissions?.length ? '✓' : '(Pending)'
                     }`,
                   },
                   {
                     key: 'documents',
-                    label: `📁 All Attachments (${
+                    label: `${t.tabs.documents} (${
                       (selectedAppForDetail.documents?.length || 0) +
                       (selectedAppForDetail.supplementarySubmissions?.reduce(
                         (sum, s) => sum + (s.documents?.length || 0),
@@ -545,7 +573,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                       ) || 0)
                     })`,
                   },
-                  { key: 'raw', label: '🔍 Raw Form Fields & JSON' },
+                  { key: 'raw', label: t.tabs.raw },
                 ].map((t) => (
                   <button
                     key={t.key}
@@ -571,7 +599,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                   {/* Pipeline Lifecycle Stepper */}
                   <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-2">
                     <span className="font-bold text-slate-800 text-[11px] uppercase tracking-wider block">
-                      Multi-Stage Application Lifecycle & Linking Flow
+                      {t.overview.lifecycleTitle}
                     </span>
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-center text-xs pt-1">
                       <div className="p-2.5 rounded-lg border bg-emerald-50 border-emerald-300 text-emerald-950 text-left">
@@ -622,14 +650,14 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                   <div className="bg-white border border-slate-200 p-4 rounded-xl space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
-                        <span className="text-slate-500 block text-[11px]">Current Phase:</span>
+                        <span className="text-slate-500 block text-[11px]">{t.overview.currentPhase}</span>
                         <span className="font-bold text-slate-900 capitalize text-sm">
                           {selectedAppForDetail.status.replace(/_/g, ' ')}
                         </span>
                       </div>
 
                       <div className="flex items-center gap-2">
-                        <span className="text-slate-500 text-[11px]">Advance Phase:</span>
+                        <span className="text-slate-500 text-[11px]">{t.overview.advancePhase}</span>
                         <button
                           type="button"
                           onClick={() => {
@@ -638,7 +666,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                           }}
                           className="px-2.5 py-1 bg-sky-50 text-sky-800 border border-sky-200 rounded font-semibold hover:bg-sky-100"
                         >
-                          Shortlisted
+                          {t.overview.shortlistedBtn}
                         </button>
                         <button
                           type="button"
@@ -648,7 +676,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                           }}
                           className="px-2.5 py-1 bg-indigo-50 text-indigo-800 border border-indigo-200 rounded font-semibold hover:bg-indigo-100"
                         >
-                          Due Diligence
+                          {t.overview.dueDiligenceBtn}
                         </button>
                         <button
                           type="button"
@@ -658,23 +686,46 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                           }}
                           className="px-3 py-1 bg-emerald-600 text-white rounded font-bold hover:bg-emerald-700 shadow-2xs"
                         >
-                          Award Grant
+                          {t.overview.awardGrantBtn}
                         </button>
                       </div>
 
                       <div className="flex items-center gap-2">
-                        <span className="text-slate-500 text-[11px]">Assigned Analyst:</span>
+                        <span className="text-slate-500 text-[11px]">{t.overview.assignedAnalyst}</span>
                         <select
                           value={selectedAppForDetail.assignedAnalystId || ''}
-                          onChange={(e) => onAssignAnalyst(selectedAppForDetail.id, e.target.value)}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            const chosen = analysts.find((a) => a.id === nextId);
+                            onAssignAnalyst(selectedAppForDetail.id, nextId);
+                            if (chosen) {
+                              setSelectedAppForDetail((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      assignedAnalystId: chosen.id,
+                                      assignedAnalystName: chosen.name,
+                                      status: 'analyst_due_diligence',
+                                    }
+                                  : null
+                              );
+                            }
+                          }}
                           className="border border-slate-300 rounded px-2 py-1 bg-white font-medium"
                         >
-                          <option value="" disabled>Assign Analyst...</option>
-                          {MOCK_ANALYSTS.map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {a.name}
-                            </option>
-                          ))}
+                          <option value="" disabled>{t.overview.assignAnalystPlaceholder}</option>
+                          {analysts
+                            .filter(
+                              (a) =>
+                                a.isActive !== false ||
+                                a.id === selectedAppForDetail.assignedAnalystId
+                            )
+                            .map((a) => (
+                              <option key={a.id} value={a.id}>
+                                {a.name} ({a.email})
+                                {a.isActive === false ? ' [Inactive]' : ''}
+                              </option>
+                            ))}
                         </select>
                       </div>
                     </div>
@@ -801,8 +852,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                 </div>
               )}
 
-              {/* TAB 2: DETAILED FORM 1 INTAKE INFORMATION */}
-              {/* TAB 2: DETAILED FORM 1 INTAKE INFORMATION (JOTFORM 263282989040060 SECTIONS A-F) */}
+              {/* TAB 2: DETAILED FORM 1 INTAKE INFORMATION (JOTFORM 263282989040060 SECTIONS A-G) */}
               {dossierTab === 'form1' && (
                 <div className="space-y-5">
                   {/* Form 1 Header Banner */}
@@ -832,11 +882,11 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                     </div>
                   </div>
 
-                  {/* SECTION A: Maklumat Pemohon & Organisasi */}
+                  {/* SECTION A: Applicant and Organisation */}
                   <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
                     <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5 border-b border-slate-100 pb-2">
                       <Building2 className="w-4 h-4 text-sky-600" />
-                      A. Maklumat Pemohon &amp; Organisasi (Applicant &amp; Organization Profile)
+                      A. Maklumat Pemohon &amp; Organisasi (Applicant &amp; Organisation)
                     </h3>
 
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 bg-slate-50/70 p-3 rounded-lg border border-slate-100">
@@ -897,13 +947,13 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                             ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                             : 'bg-slate-100 text-slate-700 border-slate-200'
                         }`}>
-                          {selectedAppForDetail.company.bumiputeraStatus || 'Tidak'}
+                          {formatYesNo(selectedAppForDetail.company.bumiputeraStatus || 'Tidak', lang)}
                         </span>
                       </div>
                       <div>
                         <span className="text-slate-500 block text-[10px]">Mempunyai Harta Intelek / IP? (q22)</span>
                         <span className="font-semibold text-slate-800">
-                          {selectedAppForDetail.technology.hasIp || (selectedAppForDetail.technology.ipStatus !== 'None' ? 'Ya' : 'Tidak')} ({selectedAppForDetail.technology.ipStatus})
+                          {formatYesNo(selectedAppForDetail.technology.hasIp || (selectedAppForDetail.technology.ipStatus !== 'None' ? 'Ya' : 'Tidak'), lang)} ({selectedAppForDetail.technology.ipStatus})
                         </span>
                       </div>
                       <div className="sm:col-span-2">
@@ -927,7 +977,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                           ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
                           : 'bg-amber-50 text-amber-800 border-amber-300'
                       }`}>
-                        Melebihi 51% Pegangan Warganegara Malaysia (q46): {selectedAppForDetail.company.ownership?.majorityMalaysianOwned || 'Ya'}
+                        Melebihi 51% Pegangan Warganegara Malaysia (q45): {formatYesNo(selectedAppForDetail.company.ownership?.majorityMalaysianOwned || 'Ya', lang)}
                       </span>
                     </div>
 
@@ -992,9 +1042,9 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                                 </span>
                               </div>
                               <div>
-                                <span className="text-slate-500 block text-[10px]">Kawalan Ke Atas Pemohon? (q45)</span>
+                                <span className="text-slate-500 block text-[10px]">Kawalan Ke Atas Pemohon? (q44)</span>
                                 <span className="font-bold text-slate-900">
-                                  {selectedAppForDetail.company.ownership.corporateShareholder.hasControlOverApplicant}
+                                  {formatYesNo(selectedAppForDetail.company.ownership.corporateShareholder.hasControlOverApplicant, lang)}
                                 </span>
                               </div>
                             </div>
@@ -1031,7 +1081,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
                         <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
                           <span className="text-slate-500 block text-[10px]">Didemonstrasi dalam persekitaran operasi sebenar? (q48)</span>
-                          <span className="font-bold text-slate-900">{selectedAppForDetail.technology.trlValidation.demonstratedInOperationalEnv}</span>
+                          <span className="font-bold text-slate-900">{formatYesNo(selectedAppForDetail.technology.trlValidation.demonstratedInOperationalEnv, lang)}</span>
                         </div>
                         <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
                           <span className="text-slate-500 block text-[10px]">Lokasi &amp; Tarikh Demonstrasi (q49, q50)</span>
@@ -1073,11 +1123,11 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                           <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
                             <span className="text-slate-500 block text-[10px]">Kenal Pasti Segmen Pelanggan? (q56)</span>
-                            <span className="font-bold text-slate-900">{selectedAppForDetail.technology.crlValidation.identifiedTargetSegment}</span>
+                            <span className="font-bold text-slate-900">{formatYesNo(selectedAppForDetail.technology.crlValidation.identifiedTargetSegment, lang)}</span>
                           </div>
                           <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
                             <span className="text-slate-500 block text-[10px]">Diuji Bersama Pelanggan? (q57)</span>
-                            <span className="font-bold text-slate-900">{selectedAppForDetail.technology.crlValidation.testedWithCustomers}</span>
+                            <span className="font-bold text-slate-900">{formatYesNo(selectedAppForDetail.technology.crlValidation.testedWithCustomers, lang)}</span>
                           </div>
                           <div className="p-2.5 bg-slate-50 rounded-lg border border-slate-200">
                             <span className="text-slate-500 block text-[10px]">Bilangan Bakal Pelanggan Dilibatkan (q58)</span>
@@ -1100,12 +1150,12 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                     )}
                   </div>
 
-                  {/* SECTION E: Anggaran Peruntukan & Justifikasi Pembiayaan DP */}
+                  {/* SECTION E: Anggaran Peruntukan Pembiayaan DP (Budget Allocation) */}
                   <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
                       <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5">
                         <DollarSign className="w-4 h-4 text-emerald-600" />
-                        E. Anggaran Peruntukan &amp; Justifikasi Pembiayaan DP (Max RM {MAX_DP_FUNDING_RM.toLocaleString()})
+                        E. Anggaran Peruntukan Pembiayaan DP (Budget Allocation · Max RM {MAX_DP_FUNDING_RM.toLocaleString()})
                       </h3>
                       <span className={`font-mono font-bold text-sm px-2.5 py-0.5 rounded border ${
                         selectedAppForDetail.market.fundingRequested <= MAX_DP_FUNDING_RM
@@ -1142,9 +1192,17 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                         </table>
                       </div>
                     )}
+                  </div>
 
-                    {selectedAppForDetail.market.justification && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  {/* SECTION F: Funding Justification (Justifikasi Pembiayaan) */}
+                  <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+                    <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5 border-b border-slate-100 pb-2">
+                      <FileText className="w-4 h-4 text-sky-600" />
+                      F. Justifikasi Pembiayaan (Funding Justification)
+                    </h3>
+
+                    {selectedAppForDetail.market.justification ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="p-3 bg-slate-50 rounded-lg border border-slate-200">
                           <span className="text-[10px] font-bold text-slate-500 uppercase block mb-1">
                             Justifikasi Teknologi &amp; Keperluan DP (q68)
@@ -1162,15 +1220,17 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                           </p>
                         </div>
                       </div>
+                    ) : (
+                      <p className="text-slate-500 italic text-[11px]">No funding justification recorded.</p>
                     )}
                   </div>
 
-                  {/* SECTION F: Perakuan & Lampiran Sokongan */}
+                  {/* SECTION G: Declaration and Submission (Perakuan & Penghantaran) */}
                   <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
                       <h3 className="font-bold text-slate-900 text-xs uppercase tracking-wider flex items-center gap-1.5">
                         <ClipboardCheck className="w-4 h-4 text-emerald-600" />
-                        F. Perakuan (7 Pengakuan Wajib) &amp; Dokumen Sokongan
+                        G. Perakuan &amp; Penghantaran (Declaration &amp; Submission · 7 Pengakuan Wajib)
                       </h3>
                       {selectedAppForDetail.declarations?.declarationDate && (
                         <span className="text-[11px] font-mono text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
@@ -1208,7 +1268,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                     <div className="space-y-2 pt-1">
                       <span className="font-bold text-slate-800 text-[11px] flex items-center gap-1.5">
                         <Paperclip className="w-3.5 h-3.5 text-slate-600" />
-                        Dokumen Seksyen C (TRL), Seksyen D (CRL) &amp; Seksyen F (Cop Syarikat) ({selectedAppForDetail.documents?.length || 0})
+                        Dokumen Seksyen C (TRL), Seksyen D (CRL) &amp; Seksyen G (Cop Syarikat) ({selectedAppForDetail.documents?.length || 0})
                       </span>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         {selectedAppForDetail.documents && selectedAppForDetail.documents.length > 0 ? (
@@ -1630,7 +1690,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
 
                       {selectedAppForDetail.supplementarySubmissions && selectedAppForDetail.supplementarySubmissions.length > 0 ? (
                         <span className="px-3 py-1 bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 rounded-full font-bold text-xs flex items-center gap-1.5">
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Linked to Ref ID: {selectedAppForDetail.id}
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Linked to Application ID: {selectedAppForDetail.id}
                         </span>
                       ) : (
                         <span className="px-3 py-1 bg-amber-500/20 text-amber-300 border border-amber-400/40 rounded-full font-bold text-xs flex items-center gap-1.5">
@@ -1794,19 +1854,19 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                       {/* Pre-linked URL info */}
                       <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 space-y-1.5">
                         <span className="font-bold text-slate-800 block text-[11px]">
-                          Pre-linked Stage 2 Jotform URL with Hidden Reference ID:
+                          Pre-linked Stage 2 Jotform URL with Hidden applicationId:
                         </span>
                         <div className="flex items-center gap-2">
                           <input
                             type="text"
                             readOnly
-                            value={`https://form.jotform.com/241088492019?application_id=${selectedAppForDetail.id}&company=${encodeURIComponent(selectedAppForDetail.company.name)}&applicant=${encodeURIComponent(selectedAppForDetail.applicant.fullName)}`}
+                            value={`https://form.jotform.com/241088492019?applicationId=${encodeURIComponent(selectedAppForDetail.id)}&company=${encodeURIComponent(selectedAppForDetail.company.name)}&applicant=${encodeURIComponent(selectedAppForDetail.applicant.fullName)}`}
                             className="flex-1 bg-white border border-slate-300 rounded px-2.5 py-1.5 text-[11px] font-mono text-indigo-900"
                           />
                           <button
                             type="button"
                             onClick={() => {
-                              const link = `https://form.jotform.com/241088492019?application_id=${selectedAppForDetail.id}&company=${encodeURIComponent(selectedAppForDetail.company.name)}&applicant=${encodeURIComponent(selectedAppForDetail.applicant.fullName)}`;
+                              const link = `https://form.jotform.com/241088492019?applicationId=${encodeURIComponent(selectedAppForDetail.id)}&company=${encodeURIComponent(selectedAppForDetail.company.name)}&applicant=${encodeURIComponent(selectedAppForDetail.applicant.fullName)}`;
                               navigator.clipboard.writeText(link);
                               setCopiedForm2Link(true);
                               setTimeout(() => setCopiedForm2Link(false), 2000);

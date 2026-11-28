@@ -43,6 +43,7 @@ import {
   AlertTriangle,
   Users,
   DollarSign,
+  FileText,
 } from 'lucide-react';
 
 interface ApplicantPortalProps {
@@ -245,8 +246,8 @@ export const ApplicantPortal: React.FC<ApplicantPortalProps> = ({
 
     const allDeclared = Object.values(declarations).every(Boolean);
     if (!allDeclared) {
-      setValidationError('Sila tanda semua 7 perakuan wajib di Bahagian F sebelum penghantaran.');
-      setCurrentStep(6);
+      setValidationError('Sila tanda semua 7 perakuan wajib di Bahagian G sebelum penghantaran.');
+      setCurrentStep(7);
       return;
     }
 
@@ -286,7 +287,7 @@ export const ApplicantPortal: React.FC<ApplicantPortalProps> = ({
         name: f.name,
         type: f.type,
         size: f.size,
-        section: 'Company Stamp (Section F)' as const,
+        section: 'Company Stamp (Section G)' as const,
         uploadedAt: new Date().toISOString().split('T')[0],
       })),
     ];
@@ -441,7 +442,7 @@ export const ApplicantPortal: React.FC<ApplicantPortalProps> = ({
             {JOTFORM_FORM_1_TITLE}
           </h1>
           <p className="text-xs text-slate-500 mt-1">
-            Aligned 100% with Jotform Form 1 (Sections A–F) or submit directly on the official Jotform below.
+            Aligned 100% with Jotform Form 1 (Sections A–G) or submit directly on the official Jotform below.
           </p>
         </div>
 
@@ -493,7 +494,7 @@ export const ApplicantPortal: React.FC<ApplicantPortalProps> = ({
                 Borang Pra-Saringan Berjaya Dihantar!
               </h2>
               <p className="text-xs text-slate-600 max-w-lg mx-auto">
-                Your Form 1 eligibility screening submission has been recorded across Sections A–F and synced with the central pipeline.
+                Your Form 1 eligibility screening submission has been recorded across Sections A–G and synced with the central pipeline.
               </p>
               <div className="inline-block bg-slate-50 border border-slate-200 rounded-lg p-4 font-mono text-base font-bold text-slate-900 my-2">
                 Reference ID: <span className="text-sky-700">{submittedRef}</span>
@@ -525,15 +526,16 @@ export const ApplicantPortal: React.FC<ApplicantPortalProps> = ({
             </div>
           ) : (
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
-              {/* 6-Step Indicator matching Sections A–F */}
-              <div className="grid grid-cols-2 sm:grid-cols-6 border-b border-slate-200 bg-slate-50 text-[11px]">
+              {/* 7-Step Indicator matching Sections A–G */}
+              <div className="grid grid-cols-2 sm:grid-cols-7 border-b border-slate-200 bg-slate-50 text-[11px]">
                 {[
-                  { step: 1, label: 'A. Pemohon & Org', icon: Building2 },
+                  { step: 1, label: 'A. Applicant & Org', icon: Building2 },
                   { step: 2, label: 'B. Saham Tempatan', icon: Users },
                   { step: 3, label: 'C. TRL (1–9)', icon: Cpu },
                   { step: 4, label: 'D. CRL (1–9)', icon: TrendingUp },
-                  { step: 5, label: 'E. Bajet & Justifikasi', icon: DollarSign },
-                  { step: 6, label: 'F. Perakuan', icon: ShieldCheck },
+                  { step: 5, label: 'E. Bajet DP', icon: DollarSign },
+                  { step: 6, label: 'F. Funding Justif.', icon: FileText },
+                  { step: 7, label: 'G. Declaration', icon: ShieldCheck },
                 ].map((s) => {
                   const Icon = s.icon;
                   const isActive = currentStep === s.step;
@@ -566,12 +568,12 @@ export const ApplicantPortal: React.FC<ApplicantPortalProps> = ({
               )}
 
               <form onSubmit={handleFormSubmit} className="p-6 space-y-6">
-                {/* STEP 1: SECTION A - PEMOHON & ORGANISASI */}
+                {/* STEP 1: SECTION A - APPLICANT AND ORGANISATION */}
                 {currentStep === 1 && (
                   <div className="space-y-4">
                     <div className="border-b border-slate-100 pb-2">
                       <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                        A. Maklumat Pemohon &amp; Profil Organisasi
+                        A. Applicant and Organisation (Maklumat Pemohon &amp; Organisasi)
                       </h3>
                       <p className="text-[11px] text-slate-500">
                         Jotform fields q5–q23: Maklumat pegawai pemohon, pendaftaran SSM, industri, status Bumiputera &amp; pemilikan IP.
@@ -1385,15 +1387,15 @@ export const ApplicantPortal: React.FC<ApplicantPortalProps> = ({
                   </div>
                 )}
 
-                {/* STEP 5: SECTION E - ANGGARAN PERUNTUKAN & JUSTIFIKASI */}
+                {/* STEP 5: SECTION E - ANGGARAN PERUNTUKAN (BUDGET ALLOCATION) */}
                 {currentStep === 5 && (
                   <div className="space-y-5">
                     <div className="border-b border-slate-100 pb-2">
                       <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                        E. Anggaran Peruntukan &amp; Justifikasi Pembiayaan DP
+                        E. Anggaran Peruntukan Pembiayaan DP (Budget Allocation)
                       </h3>
                       <p className="text-[11px] text-slate-500">
-                        Jotform fields q65–q69: Pecahan 6 kategori perbelanjaan (had maksimum RM1,000,000) dan justifikasi keperluan Dana Pengkomersialan (&lt;300 patah perkataan).
+                        Jotform fields q65–q66: Pecahan 6 kategori perbelanjaan (had maksimum RM1,000,000).
                       </p>
                     </div>
 
@@ -1478,6 +1480,21 @@ export const ApplicantPortal: React.FC<ApplicantPortalProps> = ({
                       </div>
                     </div>
 
+                  </div>
+                )}
+
+                {/* STEP 6: SECTION F - FUNDING JUSTIFICATION */}
+                {currentStep === 6 && (
+                  <div className="space-y-5">
+                    <div className="border-b border-slate-100 pb-2">
+                      <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
+                        F. Funding Justification (Justifikasi Pembiayaan)
+                      </h3>
+                      <p className="text-[11px] text-slate-500">
+                        Jotform fields q68–q69: Justifikasi keperluan Dana Pengkomersialan dan jurang pengkomersialan (&lt;300 patah perkataan).
+                      </p>
+                    </div>
+
                     {/* Justifications q68 & q69 */}
                     <div className="space-y-4">
                       <div>
@@ -1529,12 +1546,12 @@ export const ApplicantPortal: React.FC<ApplicantPortalProps> = ({
                   </div>
                 )}
 
-                {/* STEP 6: SECTION F - PERAKUAN & PENGHANTARAN */}
-                {currentStep === 6 && (
+                {/* STEP 7: SECTION G - DECLARATION AND SUBMISSION */}
+                {currentStep === 7 && (
                   <div className="space-y-5">
                     <div className="border-b border-slate-100 pb-2">
                       <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider">
-                        F. Perakuan dan Penghantaran
+                        G. Declaration and Submission (Perakuan dan Penghantaran)
                       </h3>
                       <p className="text-[11px] text-slate-500">
                         Jotform fields q71–q81: 7 pengesahan wajib, tarikh pengakuan dan muat naik cop syarikat / dokumen kebenaran.
@@ -1632,7 +1649,7 @@ export const ApplicantPortal: React.FC<ApplicantPortalProps> = ({
                     <div />
                   )}
 
-                  {currentStep < 6 ? (
+                  {currentStep < 7 ? (
                     <button
                       type="button"
                       onClick={() => setCurrentStep((prev) => prev + 1)}

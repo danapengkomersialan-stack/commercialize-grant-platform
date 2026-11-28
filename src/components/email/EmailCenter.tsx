@@ -103,14 +103,14 @@ Following the review of your initial proposal for "{{product_name}}", your appli
 To finalize our assessment for committee consideration, please complete our Supplementary Due Diligence Form (Form 2) using the link below:
 
 Secure Form 2 Link:
-https://form.jotform.com/241088492019?application_id={{application_id}}&company={{company_name}}&email={{email}}
+https://form.jotform.com/241088492019?applicationId={{application_id}}&company={{company_name}}&email={{email}}
 
 Required Information in Form 2:
 1. Current Commercial Market Traction (past 12 months revenue, unit sales, paying pilot trials)
 2. 3-Year Future Expansion Plan & Revenue Milestones
 3. Upload supporting attachments: Customer LOIs / MOUs, Audited Financial Statements, and Detailed Costing Model.
 
-*Note: The link is pre-linked to your Reference ID ({{application_id}}). Your submissions and files will automatically attach to your active grant dossier.
+*Note: The link is pre-linked to your Application ID ({{application_id}}). Your submissions and files will automatically attach to your active grant dossier.
 
 Please submit within seven (7) working days.
 
