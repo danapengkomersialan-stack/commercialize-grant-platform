@@ -69,6 +69,7 @@ interface GrantCRMProps {
   onSyncFromSupabase?: () => Promise<any> | void;
   isSyncingDb?: boolean;
   lang?: AppLanguage;
+  forcedViewMode?: 'table' | 'kanban';
 }
 
 const CRITERIA_METADATA = [
@@ -130,9 +131,11 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
   onSyncFromSupabase,
   isSyncingDb = false,
   lang = 'en',
+  forcedViewMode,
 }) => {
   const t = UI_COPY[lang].crm;
-  const [viewMode, setViewMode] = useState<'kanban' | 'table'>('kanban');
+  const [viewMode, setViewMode] = useState<'kanban' | 'table'>(forcedViewMode || 'kanban');
+  const activeViewMode = forcedViewMode || viewMode;
   const [searchQuery, setSearchQuery] = useState('');
   const [filterSector, setFilterSector] = useState<string>('all');
   const [selectedAppForDetail, setSelectedAppForDetail] = useState<GrantApplication | null>(null);
@@ -234,27 +237,29 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
           </div>
         </div>
 
-        {/* View Toggle */}
-        <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => setViewMode('kanban')}
-            className={`px-3 py-1.5 rounded transition-all ${
-              viewMode === 'kanban' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
-            }`}
-          >
-            {t.kanbanBtn}
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('table')}
-            className={`px-3 py-1.5 rounded transition-all ${
-              viewMode === 'table' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
-            }`}
-          >
-            {t.tableBtn}
-          </button>
-        </div>
+        {/* View Toggle (hidden when page locks view mode) */}
+        {!forcedViewMode && (
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setViewMode('kanban')}
+              className={`px-3 py-1.5 rounded transition-all ${
+                activeViewMode === 'kanban' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+              }`}
+            >
+              {t.kanbanBtn}
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              className={`px-3 py-1.5 rounded transition-all ${
+                activeViewMode === 'table' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+              }`}
+            >
+              {t.tableBtn}
+            </button>
+          </div>
+        )}
 
         {onSyncFromSupabase && (
           <button
@@ -271,7 +276,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
       </div>
 
       {/* KANBAN VIEW */}
-      {viewMode === 'kanban' && (
+      {activeViewMode === 'kanban' && (
         <div className="grid grid-cols-1 md:grid-cols-5 gap-4 overflow-x-auto pb-4">
           {PIPELINE_STAGES.map((col) => {
             const colApps = filteredApps.filter((a) => {
@@ -400,7 +405,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
       )}
 
       {/* DENSE TABLE VIEW */}
-      {viewMode === 'table' && (
+      {activeViewMode === 'table' && (
         <div className="bg-white border border-slate-200 rounded-lg overflow-hidden shadow-xs">
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
@@ -418,7 +423,14 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-slate-800">
-                {filteredApps.map((app) => (
+                {filteredApps.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="p-8 text-center text-xs text-slate-400">
+                      {t.noAppsInPhase}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredApps.map((app) => (
                   <tr key={app.id} className="hover:bg-slate-50 transition-colors">
                     <td className="p-3">
                       <button
@@ -488,7 +500,8 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                       </div>
                     </td>
                   </tr>
-                ))}
+                  ))
+                )}
               </tbody>
             </table>
           </div>

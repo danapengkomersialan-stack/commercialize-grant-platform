@@ -45,8 +45,8 @@ import { AppLanguage, UI_COPY } from './constants/i18n';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<
-    'crm' | 'treemap' | 'analysts' | 'applicant' | 'email' | 'jotform' | 'docs'
-  >('crm');
+    'applications' | 'crm' | 'treemap' | 'analysts' | 'applicant' | 'email' | 'jotform' | 'docs'
+  >('applications');
 
   const [applications, setApplications] = useState<GrantApplication[]>([]);
   const [analysts, setAnalysts] = useState<AnalystProfile[]>([]);
@@ -325,7 +325,15 @@ export default function App() {
           </div>
 
           {/* Zone 2: Navigation Links */}
-          <nav className="hidden lg:flex items-center gap-6 text-xs font-semibold text-slate-600">
+          <nav className="hidden lg:flex items-center gap-5 text-xs font-semibold text-slate-600">
+            <button
+              onClick={() => setActiveTab('applications')}
+              className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 pb-1 ${
+                activeTab === 'applications' ? 'text-sky-700 border-b-2 border-sky-600 font-bold' : ''
+              }`}
+            >
+              {t.nav.applications}
+            </button>
             <button
               onClick={() => setActiveTab('crm')}
               className={`hover:text-slate-900 transition-colors whitespace-nowrap shrink-0 pb-1 ${
@@ -462,6 +470,7 @@ export default function App() {
       {/* Mobile Tab Selector */}
       <div className="lg:hidden bg-white border-b border-slate-200 px-4 py-2 overflow-x-auto flex items-center gap-2 text-xs">
         {[
+          { key: 'applications', label: 'Applications' },
           { key: 'crm', label: 'Pipeline' },
           { key: 'treemap', label: 'Treemap' },
           { key: 'analysts', label: 'Analysts' },
@@ -491,7 +500,7 @@ export default function App() {
             </div>
           }
         >
-          {activeTab === 'crm' && (
+          {(activeTab === 'applications' || activeTab === 'crm') && (
             <GrantCRM
               applications={applications}
               analysts={analysts}
@@ -508,6 +517,7 @@ export default function App() {
               onSyncFromSupabase={() => handleSyncFromSupabase(true)}
               isSyncingDb={isSyncingDb}
               lang={lang}
+              forcedViewMode={activeTab === 'applications' ? 'table' : 'kanban'}
             />
           )}
 

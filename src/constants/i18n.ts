@@ -3,7 +3,8 @@ export type AppLanguage = 'en' | 'ms';
 export const UI_COPY = {
   en: {
     nav: {
-      crm: 'Pipeline & CRM',
+      applications: 'Applications',
+      crm: 'Pipeline',
       treemap: 'Treemap Analytics',
       analysts: 'Analysts',
       applicant: 'Applicant Portal',
@@ -99,7 +100,8 @@ export const UI_COPY = {
   },
   ms: {
     nav: {
-      crm: 'Saluran & CRM',
+      applications: 'Permohonan',
+      crm: 'Saluran',
       treemap: 'Analitik Treemap',
       analysts: 'Penganalisis',
       applicant: 'Portal Pemohon',
