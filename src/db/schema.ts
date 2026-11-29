@@ -62,11 +62,11 @@ export const applications = pgTable('applications', {
   declarations: jsonb('declarations').default({}),
   revenueModel: text('revenue_model'),
   exportPotential: boolean('export_potential').default(false),
-  // Reviewers & Baseline
+  // Analysts & Prescreening Outcome (Sections A–F)
   assignedReviewer1Id: text('assigned_reviewer_1_id'),
   assignedReviewer2Id: text('assigned_reviewer_2_id'),
-  compositeScore: doublePrecision('composite_score'),
-  baselinePassed: boolean('baseline_passed').default(false),
+  prescreeningOutcome: text('prescreening_outcome').default('pending'), // 'pending' | 'shortlisted' | 'group_discussion' | 'rejected'
+  rejectionReason: text('rejection_reason'),
   assignedAnalystId: text('assigned_analyst_id'),
   assignedAnalystName: text('assigned_analyst_name'),
   analystNotes: text('analyst_notes'),
@@ -85,20 +85,10 @@ export const reviews = pgTable('reviews', {
   reviewerId: text('reviewer_id').notNull(),
   reviewerName: text('reviewer_name').notNull(),
   reviewerRole: text('reviewer_role').notNull(),
-  // 5 Rubric dimensions (1 - 10)
-  scoreMarketPotential: integer('score_market_potential').notNull(), // 25%
-  scoreTechFeasibility: integer('score_tech_feasibility').notNull(), // 25%
-  scoreTeamCapability: integer('score_team_capability').notNull(),   // 20%
-  scoreFinancialSoundness: integer('score_financial_soundness').notNull(), // 15%
-  scoreEcosystemImpact: integer('score_ecosystem_impact').notNull(),       // 15%
-  totalWeightedScore: doublePrecision('total_weighted_score').notNull(), // 0 - 100%
-  recommendation: text('recommendation').notNull(), // 'recommend_shortlist' | 'needs_revision' | 'reject'
-  remarksMarketPotential: text('remarks_market_potential'),
-  remarksTechFeasibility: text('remarks_tech_feasibility'),
-  remarksTeamCapability: text('remarks_team_capability'),
-  remarksFinancialSoundness: text('remarks_financial_soundness'),
-  remarksEcosystemImpact: text('remarks_ecosystem_impact'),
-  generalRemarks: text('general_remarks'),
+  // MRANTI Prescreening Checklist (Sections A–F) & Overall Vote
+  prescreeningChecklist: jsonb('prescreening_checklist').default({}).notNull(),
+  overallVote: text('overall_vote').notNull(), // 'shortlist' | 'do_not_shortlist'
+  justification: text('justification').notNull(),
   evaluatedAt: timestamp('evaluated_at').defaultNow().notNull(),
 });
 
@@ -125,12 +115,6 @@ export const emailNotifications = pgTable('email_notifications', {
   templateType: text('template_type').notNull(),
   sentAt: timestamp('sent_at').defaultNow().notNull(),
   status: text('status').notNull().default('delivered'),
-});
-
-export const grantSettings = pgTable('grant_settings', {
-  key: text('key').primaryKey(), // e.g. 'global'
-  baselineThreshold: doublePrecision('baseline_threshold').notNull().default(75.0),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
 export const analysts = pgTable('analysts', {

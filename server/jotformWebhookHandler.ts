@@ -16,6 +16,8 @@ import {
   extractJotformRawAnswers,
   isJotformForm2Submission,
 } from '../src/services/jotformParser.ts';
+import { sendGoogleChatNotification } from './googleChatNotifier.ts';
+import { inferOriginFromRequest } from './notifyChatHandler.ts';
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB cap
 
@@ -204,7 +206,8 @@ function sendJson(res: ServerResponse, statusCode: number, body: Record<string, 
 async function saveViaSupabaseClient(
   payload: any,
   rawAnswers: Record<string, any>,
-  incomingAppId?: string
+  incomingAppId?: string,
+  appBaseUrl?: string
 ): Promise<{
   applicationId: string;
   isForm2: boolean;
@@ -302,6 +305,18 @@ async function saveViaSupabaseClient(
         template_type: 'SHORTLIST_ANALYST_ALERT',
         status: 'delivered',
       });
+
+      try {
+        await sendGoogleChatNotification({
+          event: 'form2_received',
+          applicationId: existing.id,
+          companyName,
+          productName: existing.product_name || 'Grant Application',
+          appUrl: appBaseUrl,
+        });
+      } catch {
+        // Never fail Jotform webhook response if Google Chat is unavailable
+      }
 
       return {
         applicationId: existing.id,
@@ -505,6 +520,27 @@ async function saveViaSupabaseClient(
     }
 
     await client.from('email_notifications').insert(notificationsToInsert);
+
+    try {
+      await sendGoogleChatNotification({
+        event: 'new_assignment',
+        applicationId: targetId,
+        companyName: form1.company.name,
+        productName: form1.technology.productName,
+        fundingRequested: form1.market.fundingRequested,
+        trlLevel: form1.technology.trlLevel,
+        crlLevel: form1.technology.crlValidation?.crlLevel,
+        reviewer1: r1Obj
+          ? { id: r1Obj.id, name: r1Obj.name, email: r1Obj.email, voted: false }
+          : undefined,
+        reviewer2: r2Obj
+          ? { id: r2Obj.id, name: r2Obj.name, email: r2Obj.email, voted: false }
+          : undefined,
+        appUrl: appBaseUrl,
+      });
+    } catch {
+      // Never fail Jotform webhook response if Google Chat is unavailable
+    }
   }
 
   return {
@@ -521,7 +557,8 @@ async function saveViaSupabaseClient(
 async function saveViaDirectPostgres(
   payload: any,
   rawAnswers: Record<string, any>,
-  incomingAppId?: string
+  incomingAppId?: string,
+  appBaseUrl?: string
 ): Promise<{
   applicationId: string;
   isForm2: boolean;
@@ -589,6 +626,18 @@ async function saveViaDirectPostgres(
            VALUES ($1, $2, $3, $4, $5, 'jotform')`,
           [existing.id, d.name, d.type, d.size, d.url || '']
         );
+      }
+
+      try {
+        await sendGoogleChatNotification({
+          event: 'form2_received',
+          applicationId: existing.id,
+          companyName: 'Applicant Company',
+          productName: existing.product_name || 'Grant Application',
+          appUrl: appBaseUrl,
+        });
+      } catch {
+        // silent
       }
 
       return {
@@ -750,6 +799,31 @@ async function saveViaDirectPostgres(
     ]
   );
 
+  if (!existingRow) {
+    const r1Obj = pgAnalysts.find((a) => a.id === pgReviewer1Id);
+    const r2Obj = pgAnalysts.find((a) => a.id === pgReviewer2Id);
+    try {
+      await sendGoogleChatNotification({
+        event: 'new_assignment',
+        applicationId: targetId,
+        companyName: form1.company.name,
+        productName: form1.technology.productName,
+        fundingRequested: form1.market.fundingRequested,
+        trlLevel: form1.technology.trlLevel,
+        crlLevel: form1.technology.crlValidation?.crlLevel,
+        reviewer1: r1Obj
+          ? { id: r1Obj.id, name: r1Obj.name, email: r1Obj.email, voted: false }
+          : undefined,
+        reviewer2: r2Obj
+          ? { id: r2Obj.id, name: r2Obj.name, email: r2Obj.email, voted: false }
+          : undefined,
+        appUrl: appBaseUrl,
+      });
+    } catch {
+      // silent
+    }
+  }
+
   return {
     applicationId: targetId,
     isForm2: false,
@@ -813,9 +887,10 @@ export async function handleJotformWebhookNodeRequest(
 
     const supabaseClient = getServerSupabaseClient();
     const pgConfigured = Boolean(process.env.DATABASE_URL?.trim());
+    const appBaseUrl = inferOriginFromRequest(req);
 
     if (supabaseClient) {
-      const saved = await saveViaSupabaseClient(payload, rawAnswers, incomingAppId);
+      const saved = await saveViaSupabaseClient(payload, rawAnswers, incomingAppId, appBaseUrl);
       sendJson(res, 200, {
         ok: true,
         persistedTo: 'supabase',
@@ -825,7 +900,7 @@ export async function handleJotformWebhookNodeRequest(
     }
 
     if (pgConfigured) {
-      const saved = await saveViaDirectPostgres(payload, rawAnswers, incomingAppId);
+      const saved = await saveViaDirectPostgres(payload, rawAnswers, incomingAppId, appBaseUrl);
       sendJson(res, 200, {
         ok: true,
         persistedTo: 'postgresql',

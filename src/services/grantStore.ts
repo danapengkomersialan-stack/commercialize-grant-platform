@@ -1,8 +1,11 @@
 import {
   GrantApplication,
+  GrantStatus,
   EmailNotification,
-  ReviewerScore,
-  RubricCriteriaScores,
+  AnalystPrescreeningVote,
+  PrescreeningChecklist,
+  PrescreeningVoteOption,
+  PrescreeningOutcome,
   TRLLevel,
   CRLLevel,
   OrganizationCategory,
@@ -18,7 +21,7 @@ import {
   MOCK_ANALYSTS,
 } from '../data/mockData';
 import { getSupabaseClient, isSupabaseConfigured } from './supabase';
-import { calculateWeightedScore, calculateCompositeScore } from './rubricMath';
+import { evaluatePrescreeningOutcome } from './prescreeningOutcome';
 import {
   buildForm1ApplicationInput,
   buildForm2SupplementaryPayload,
@@ -34,11 +37,8 @@ import {
 const STORAGE_KEYS = {
   APPLICATIONS: 'crg_grant_applications_v1',
   NOTIFICATIONS: 'crg_grant_notifications_v1',
-  BASELINE: 'crg_grant_baseline_threshold_v1',
   ANALYSTS: 'crg_grant_analysts_v1',
 };
-
-const DEFAULT_BASELINE = 75.0;
 
 export class GrantStore {
   static getApplications(): GrantApplication[] {
@@ -101,6 +101,10 @@ export class GrantStore {
             app.assignedAnalystName = 'Nur Alya Batrisya Ismail';
             needsSave = true;
           }
+          if ((app.status as string) === 'scoring_review') {
+            app.status = 'prescreening_review';
+            needsSave = true;
+          }
           if (app.assignedReviewers?.some((rid) => rid.startsWith('rev-'))) {
             const legacyMap: Record<string, { id: string; name: string }> = {
               'rev-01': { id: 'ana-01', name: 'Muhammad Hafiz Hamzah' },
@@ -114,29 +118,17 @@ export class GrantStore {
               mappedR2 = mappedR1 === 'ana-01' ? 'ana-02' : 'ana-01';
             }
             app.assignedReviewers = [mappedR1, mappedR2];
-            if (app.reviewer1Score && legacyMap[app.reviewer1Score.reviewerId]) {
-              const repl = legacyMap[app.reviewer1Score.reviewerId];
-              app.reviewer1Score.reviewerId = repl.id;
-              app.reviewer1Score.reviewerName = repl.name;
+            if (app.reviewer1Vote && legacyMap[app.reviewer1Vote.reviewerId]) {
+              const repl = legacyMap[app.reviewer1Vote.reviewerId];
+              app.reviewer1Vote.reviewerId = repl.id;
+              app.reviewer1Vote.reviewerName = repl.name;
             }
-            if (app.reviewer2Score && legacyMap[app.reviewer2Score.reviewerId]) {
-              const repl = legacyMap[app.reviewer2Score.reviewerId];
-              app.reviewer2Score.reviewerId = repl.id;
-              app.reviewer2Score.reviewerName = repl.name;
+            if (app.reviewer2Vote && legacyMap[app.reviewer2Vote.reviewerId]) {
+              const repl = legacyMap[app.reviewer2Vote.reviewerId];
+              app.reviewer2Vote.reviewerId = repl.id;
+              app.reviewer2Vote.reviewerName = repl.name;
             }
             needsSave = true;
-          }
-          if (app.reviewer1Score && (!app.reviewer1Score.criterionRemarks || Object.keys(app.reviewer1Score.criterionRemarks).length === 0)) {
-            if (initApp?.reviewer1Score?.criterionRemarks) {
-              app.reviewer1Score.criterionRemarks = { ...initApp.reviewer1Score.criterionRemarks };
-              needsSave = true;
-            }
-          }
-          if (app.reviewer2Score && (!app.reviewer2Score.criterionRemarks || Object.keys(app.reviewer2Score.criterionRemarks).length === 0)) {
-            if (initApp?.reviewer2Score?.criterionRemarks) {
-              app.reviewer2Score.criterionRemarks = { ...initApp.reviewer2Score.criterionRemarks };
-              needsSave = true;
-            }
           }
         });
         if (needsSave) {
@@ -156,39 +148,6 @@ export class GrantStore {
       localStorage.setItem(STORAGE_KEYS.APPLICATIONS, JSON.stringify(apps));
     } catch (e) {
       console.error('Failed to save applications to storage', e);
-    }
-  }
-
-  static getBaselineThreshold(): number {
-    try {
-      const val = localStorage.getItem(STORAGE_KEYS.BASELINE);
-      if (val) return parseFloat(val);
-    } catch {
-      // ignore
-    }
-    return DEFAULT_BASELINE;
-  }
-
-  static setBaselineThreshold(val: number): void {
-    localStorage.setItem(STORAGE_KEYS.BASELINE, val.toString());
-    void this.syncBaselineToSupabase(val);
-  }
-
-  static async syncBaselineToSupabase(val: number): Promise<void> {
-    if (!isSupabaseConfigured()) return;
-    const client = getSupabaseClient();
-    if (!client) return;
-    try {
-      await client.from('grant_settings').upsert(
-        {
-          key: 'global',
-          baseline_threshold: val,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'key' }
-      );
-    } catch (e) {
-      console.warn('Failed to sync baseline to Supabase:', e);
     }
   }
 
@@ -233,6 +192,16 @@ export class GrantStore {
         return false;
       }
 
+      const formDataToPersist = {
+        ...(app.formData || {}),
+        __prescreening: {
+          reviewer1Vote: app.reviewer1Vote || null,
+          reviewer2Vote: app.reviewer2Vote || null,
+          prescreeningOutcome: app.prescreeningOutcome || 'pending',
+          rejectionReason: app.rejectionReason || null,
+        },
+      };
+
       const { error: appErr } = await client.from('applications').upsert(
         {
           id: app.id,
@@ -267,12 +236,10 @@ export class GrantStore {
           export_potential: app.market.exportPotential,
           assigned_reviewer_1_id: app.assignedReviewers?.[0] || null,
           assigned_reviewer_2_id: app.assignedReviewers?.[1] || null,
-          composite_score: app.compositeScore ?? null,
-          baseline_passed: Boolean(app.baselinePassed),
           assigned_analyst_id: app.assignedAnalystId || null,
           assigned_analyst_name: app.assignedAnalystName || null,
           analyst_notes: app.analystNotes || null,
-          form_data: app.formData || {},
+          form_data: formDataToPersist,
           supplementary_submissions: app.supplementarySubmissions || [],
           documents: app.documents || [],
           committee_decision: app.committeeDecision || null,
@@ -290,39 +257,6 @@ export class GrantStore {
     } catch (e) {
       console.warn('Failed to sync application to Supabase:', e);
       return false;
-    }
-  }
-
-  static async syncReviewToSupabase(appId: string, score: ReviewerScore): Promise<void> {
-    if (!isSupabaseConfigured()) return;
-    const client = getSupabaseClient();
-    if (!client) return;
-    try {
-      await client.from('reviews').upsert(
-        {
-          application_id: appId,
-          reviewer_id: score.reviewerId,
-          reviewer_name: score.reviewerName,
-          reviewer_role: score.reviewerRole,
-          score_market_potential: score.scores.marketPotential,
-          score_tech_feasibility: score.scores.techFeasibility,
-          score_team_capability: score.scores.teamCapability,
-          score_financial_soundness: score.scores.financialSoundness,
-          score_ecosystem_impact: score.scores.ecosystemImpact,
-          total_weighted_score: score.totalWeightedScore,
-          recommendation: score.recommendation,
-          remarks_market_potential: score.criterionRemarks.marketPotential,
-          remarks_tech_feasibility: score.criterionRemarks.techFeasibility,
-          remarks_team_capability: score.criterionRemarks.teamCapability,
-          remarks_financial_soundness: score.criterionRemarks.financialSoundness,
-          remarks_ecosystem_impact: score.criterionRemarks.ecosystemImpact,
-          general_remarks: score.generalRemarks,
-          evaluated_at: new Date().toISOString(),
-        },
-        { onConflict: 'application_id,reviewer_id' }
-      );
-    } catch (e) {
-      console.warn('Failed to sync review to Supabase:', e);
     }
   }
 
@@ -355,18 +289,14 @@ export class GrantStore {
   static async syncApplicationsFromSupabase(): Promise<{
     applications: GrantApplication[];
     notifications: EmailNotification[];
-    baselineThreshold: number;
     syncedFromDb: boolean;
     dbCount: number;
     error?: string;
   }> {
     const localApps = this.getApplications();
     const localNotes = this.getNotifications();
-    const localBaseline = this.getBaselineThreshold();
 
     let dbRows: any[] = [];
-    let reviewRows: any[] = [];
-    let nextBaseline = localBaseline;
     let nextNotes = localNotes;
     let dbReached = false;
     let lastError: string | undefined;
@@ -374,13 +304,11 @@ export class GrantStore {
     try {
       const client = isSupabaseConfigured() ? getSupabaseClient() : null;
       if (client) {
-        const [appsRes, reviewsRes, settingsRes, notesRes] = await Promise.all([
+        const [appsRes, notesRes] = await Promise.all([
           client
             .from('applications')
             .select('*, company:companies(*)')
             .order('created_at', { ascending: false }),
-          client.from('reviews').select('*'),
-          client.from('grant_settings').select('baseline_threshold').eq('key', 'global').maybeSingle(),
           client
             .from('email_notifications')
             .select('*')
@@ -391,11 +319,6 @@ export class GrantStore {
         if (!appsRes.error) {
           dbReached = true;
           dbRows = appsRes.data || [];
-          reviewRows = reviewsRes.data || [];
-          if (settingsRes.data && typeof settingsRes.data.baseline_threshold === 'number') {
-            nextBaseline = Number(settingsRes.data.baseline_threshold);
-            localStorage.setItem(STORAGE_KEYS.BASELINE, nextBaseline.toString());
-          }
           if (!notesRes.error && Array.isArray(notesRes.data)) {
             nextNotes = notesRes.data.map((n: any) => ({
               id: n.id,
@@ -426,11 +349,6 @@ export class GrantStore {
             if (payload?.ok) {
               dbReached = true;
               dbRows = Array.isArray(payload.applications) ? payload.applications : [];
-              reviewRows = Array.isArray(payload.reviews) ? payload.reviews : [];
-              if (typeof payload.baselineThreshold === 'number') {
-                nextBaseline = Number(payload.baselineThreshold);
-                localStorage.setItem(STORAGE_KEYS.BASELINE, nextBaseline.toString());
-              }
               if (Array.isArray(payload.notifications)) {
                 nextNotes = payload.notifications.map((n: any) => ({
                   id: n.id,
@@ -458,7 +376,6 @@ export class GrantStore {
         return {
           applications: localApps,
           notifications: localNotes,
-          baselineThreshold: localBaseline,
           syncedFromDb: false,
           dbCount: 0,
           error: lastError,
@@ -470,47 +387,14 @@ export class GrantStore {
         return {
           applications: [],
           notifications: nextNotes,
-          baselineThreshold: nextBaseline,
           syncedFromDb: true,
           dbCount: 0,
         };
       }
 
-      const reviewsByAppId = new Map<string, ReviewerScore[]>();
-      if (reviewRows.length > 0) {
-        for (const r of reviewRows) {
-          const list = reviewsByAppId.get(r.application_id) || [];
-          list.push({
-            reviewerId: r.reviewer_id,
-            reviewerName: r.reviewer_name,
-            reviewerRole: r.reviewer_role,
-            scores: {
-              marketPotential: Number(r.score_market_potential || 7),
-              techFeasibility: Number(r.score_tech_feasibility || 7),
-              teamCapability: Number(r.score_team_capability || 7),
-              financialSoundness: Number(r.score_financial_soundness || 7),
-              ecosystemImpact: Number(r.score_ecosystem_impact || 7),
-            },
-            criterionRemarks: {
-              marketPotential: r.remarks_market_potential || '',
-              techFeasibility: r.remarks_tech_feasibility || '',
-              teamCapability: r.remarks_team_capability || '',
-              financialSoundness: r.remarks_financial_soundness || '',
-              ecosystemImpact: r.remarks_ecosystem_impact || '',
-            },
-            totalWeightedScore: Number(r.total_weighted_score || 0),
-            recommendation: r.recommendation || 'recommend_shortlist',
-            generalRemarks: r.general_remarks || '',
-            evaluatedAt: r.evaluated_at ? String(r.evaluated_at).split('T')[0] : '',
-          });
-          reviewsByAppId.set(r.application_id, list);
-        }
-      }
-
       const mappedApps: GrantApplication[] = dbRows.map((row: any) => {
         const comp = row.company || {};
         const ownership = comp.ownership_data || {};
-        const appReviews = reviewsByAppId.get(row.id) || [];
         const fallbackPair = pickBalancedAnalystReviewers(this.getAnalysts(), dbRows);
         const r1Id = row.assigned_reviewer_1_id || fallbackPair.reviewer1Id;
         let r2Id = row.assigned_reviewer_2_id || fallbackPair.reviewer2Id;
@@ -522,12 +406,25 @@ export class GrantStore {
               ? fallbackPair.reviewer1Id
               : '';
         }
-        const r1Score =
-          appReviews.find((rv) => rv.reviewerId === r1Id) || appReviews[0] || undefined;
-        const r2Score =
-          appReviews.find((rv) => rv.reviewerId === r2Id && rv !== r1Score) ||
-          appReviews[1] ||
-          undefined;
+
+        const rawFormData = row.form_data && typeof row.form_data === 'object' ? { ...row.form_data } : {};
+        const prescreeningMeta =
+          rawFormData.__prescreening && typeof rawFormData.__prescreening === 'object'
+            ? rawFormData.__prescreening
+            : {};
+        delete rawFormData.__prescreening;
+
+        const r1Vote: AnalystPrescreeningVote | undefined = prescreeningMeta.reviewer1Vote || undefined;
+        const r2Vote: AnalystPrescreeningVote | undefined = prescreeningMeta.reviewer2Vote || undefined;
+        const evaluated = evaluatePrescreeningOutcome(r1Vote, r2Vote);
+        const prescreeningOutcome: PrescreeningOutcome =
+          prescreeningMeta.prescreeningOutcome || evaluated.outcome;
+
+        const rawStatus = String(row.status || 'submitted');
+        const normalizedStatus: GrantStatus =
+          rawStatus === 'scoring_review'
+            ? 'prescreening_review'
+            : (rawStatus as GrantStatus);
 
         const trlLevel = (Number(row.trl_level) || 6) as TRLLevel;
         const crlLevel = (Number(row.crl_level) ||
@@ -539,7 +436,7 @@ export class GrantStore {
           submissionSource:
             row.submission_source === 'jotform_webhook' ? 'jotform_webhook' : 'portal',
           jotformSubmissionId: row.jotform_submission_id || undefined,
-          status: row.status || 'submitted',
+          status: normalizedStatus,
           company: {
             name: comp.name || 'Applicant Organization',
             ssmNumber: comp.ssm_number || '-',
@@ -620,18 +517,15 @@ export class GrantStore {
               ? row.declarations
               : undefined,
           assignedReviewers: [r1Id, r2Id],
-          reviewer1Score: r1Score,
-          reviewer2Score: r2Score,
-          compositeScore:
-            row.composite_score !== null && row.composite_score !== undefined
-              ? Number(row.composite_score)
-              : undefined,
-          baselinePassed: Boolean(row.baseline_passed),
+          reviewer1Vote: r1Vote,
+          reviewer2Vote: r2Vote,
+          prescreeningOutcome,
+          rejectionReason: prescreeningMeta.rejectionReason || undefined,
           assignedAnalystId: row.assigned_analyst_id || undefined,
           assignedAnalystName: row.assigned_analyst_name || undefined,
           analystNotes: row.analyst_notes || undefined,
           committeeDecision: row.committee_decision || undefined,
-          formData: row.form_data || {},
+          formData: rawFormData,
           supplementarySubmissions: Array.isArray(row.supplementary_submissions)
             ? row.supplementary_submissions
             : [],
@@ -644,7 +538,6 @@ export class GrantStore {
       return {
         applications: mappedApps,
         notifications: nextNotes,
-        baselineThreshold: nextBaseline,
         syncedFromDb: true,
         dbCount: mappedApps.length,
       };
@@ -652,7 +545,6 @@ export class GrantStore {
       return {
         applications: localApps,
         notifications: localNotes,
-        baselineThreshold: localBaseline,
         syncedFromDb: false,
         dbCount: 0,
         error: err instanceof Error ? err.message : String(err),
@@ -1070,7 +962,7 @@ export class GrantStore {
       recipientName: newApp.applicant.fullName,
       recipientRole: 'applicant',
       subject: `Commercialize Grant Application Received: ${newApp.company.name} [${newId}]`,
-      body: `Dear ${newApp.applicant.fullName},\n\nWe confirm receipt of your application for the Commercialize Grant (Dana Pengkomersialan) on behalf of ${newApp.company.name}.\n\nApplication ID: ${newId}\nProduct/Service: ${newApp.technology.productName}\nFunding Requested: RM ${newApp.market.fundingRequested.toLocaleString()}\n\nNext Steps:\n1. Secretariat Completeness Check (1-3 working days)\n2. Dual-Reviewer Technical & Market Scoring\n3. Shortlist Baseline Review (Baseline: ${this.getBaselineThreshold()}%)\n\nYou can track the progress using your Application ID in the Grant Portal.\n\nBest regards,\nGrant Secretariat Desk`,
+      body: `Dear ${newApp.applicant.fullName},\n\nWe confirm receipt of your application for the Commercialize Grant (Dana Pengkomersialan) on behalf of ${newApp.company.name}.\n\nApplication ID: ${newId}\nProduct/Service: ${newApp.technology.productName}\nFunding Requested: RM ${newApp.market.fundingRequested.toLocaleString()}\n\nNext Steps:\n1. Secretariat Completeness Check (1-3 working days)\n2. Independent Two-Analyst Prescreening (Sections A–F)\n3. Prescreening Decision & Due Diligence Shortlisting\n\nYou can track the progress using your Application ID in the Grant Portal.\n\nBest regards,\nGrant Secretariat Desk`,
       templateType: 'SUBMISSION_CONFIRMATION',
     });
 
@@ -1139,7 +1031,7 @@ export class GrantStore {
 
     const updatedApp = this.updateApplication(appId, {
       assignedReviewers: [reviewer1Id, reviewer2Id],
-      status: app.status === 'submitted' || app.status === 'screening' ? 'scoring_review' : app.status,
+      status: app.status === 'submitted' || app.status === 'screening' ? 'prescreening_review' : app.status,
     });
 
     if (r1) {
@@ -1149,8 +1041,8 @@ export class GrantStore {
         recipientEmail: r1.email,
         recipientName: r1.name,
         recipientRole: 'reviewer',
-        subject: `[Action Required] Reviewer Assignment: ${app.company.name} (${appId})`,
-        body: `Dear ${r1.name},\n\nYou have been assigned as Reviewer 1 for grant application ${appId} (${app.company.name} - "${app.technology.productName}").\n\nPlease log in to the Reviewer Evaluation Portal to evaluate the proposal against the 5-point weighted rubric.\n\nGrant Secretariat`,
+        subject: `[Action Required] Prescreening Assignment (Analyst 1): ${app.company.name} (${appId})`,
+        body: `Dear ${r1.name},\n\nYou have been assigned as Analyst 1 for Form 1 prescreening of grant application ${appId} (${app.company.name} - "${app.technology.productName}").\n\nPlease log in to the CRM to evaluate Sections A–F and submit your Shortlist / Do not shortlist vote.\n\nGrant Secretariat`,
         templateType: 'REVIEWER_ASSIGNMENT',
       });
     }
@@ -1162,8 +1054,8 @@ export class GrantStore {
         recipientEmail: r2.email,
         recipientName: r2.name,
         recipientRole: 'reviewer',
-        subject: `[Action Required] Reviewer Assignment: ${app.company.name} (${appId})`,
-        body: `Dear ${r2.name},\n\nYou have been assigned as Reviewer 2 for grant application ${appId} (${app.company.name} - "${app.technology.productName}").\n\nPlease log in to the Reviewer Evaluation Portal to evaluate the proposal against the 5-point weighted rubric.\n\nGrant Secretariat`,
+        subject: `[Action Required] Prescreening Assignment (Analyst 2): ${app.company.name} (${appId})`,
+        body: `Dear ${r2.name},\n\nYou have been assigned as Analyst 2 for Form 1 prescreening of grant application ${appId} (${app.company.name} - "${app.technology.productName}").\n\nPlease log in to the CRM to evaluate Sections A–F and submit your Shortlist / Do not shortlist vote.\n\nGrant Secretariat`,
         templateType: 'REVIEWER_ASSIGNMENT',
       });
     }
@@ -1171,61 +1063,64 @@ export class GrantStore {
     return updatedApp;
   }
 
-  static submitReviewScore(
+  static submitPrescreeningVote(
     appId: string,
     reviewerId: string,
-    scoreData: {
+    voteData: {
       reviewerName: string;
       reviewerRole: string;
-      scores: RubricCriteriaScores;
-      criterionRemarks: {
-        marketPotential: string;
-        techFeasibility: string;
-        teamCapability: string;
-        financialSoundness: string;
-        ecosystemImpact: string;
-      };
-      recommendation: 'recommend_shortlist' | 'needs_revision' | 'reject';
-      generalRemarks: string;
+      checklist: PrescreeningChecklist;
+      overallVote: PrescreeningVoteOption;
+      justification: string;
     }
   ): GrantApplication | null {
     const apps = this.getApplications();
     const app = apps.find((a) => a.id === appId);
     if (!app) return null;
 
-    const weightedScore = calculateWeightedScore(scoreData.scores);
-    const scoreRecord: ReviewerScore = {
-      ...scoreData,
+    const voteRecord: AnalystPrescreeningVote = {
       reviewerId,
-      totalWeightedScore: weightedScore,
+      reviewerName: voteData.reviewerName,
+      reviewerRole: voteData.reviewerRole,
+      checklist: voteData.checklist,
+      overallVote: voteData.overallVote,
+      justification: voteData.justification.trim(),
       evaluatedAt: new Date().toISOString().split('T')[0],
     };
 
-    let r1 = app.reviewer1Score;
-    let r2 = app.reviewer2Score;
+    let v1 = app.reviewer1Vote;
+    let v2 = app.reviewer2Vote;
 
-    if (app.assignedReviewers[0] === reviewerId || (!app.reviewer1Score && app.assignedReviewers[1] !== reviewerId)) {
-      r1 = scoreRecord;
+    if (
+      app.assignedReviewers[0] === reviewerId ||
+      (!app.reviewer1Vote && app.assignedReviewers[1] !== reviewerId)
+    ) {
+      v1 = voteRecord;
     } else {
-      r2 = scoreRecord;
+      v2 = voteRecord;
     }
 
-    const { score: composite, bothSubmitted } = calculateCompositeScore(r1, r2);
-    const baseline = this.getBaselineThreshold();
-    const baselinePassed = composite !== undefined && composite >= baseline;
+    const decision = evaluatePrescreeningOutcome(v1, v2);
 
     const updates: Partial<GrantApplication> = {
-      reviewer1Score: r1,
-      reviewer2Score: r2,
-      compositeScore: composite,
-      baselinePassed,
+      reviewer1Vote: v1,
+      reviewer2Vote: v2,
+      prescreeningOutcome: decision.outcome,
     };
 
-    // If both reviewers have submitted and passed the baseline threshold:
-    if (bothSubmitted && baselinePassed && app.status === 'scoring_review') {
+    if (!decision.bothSubmitted) {
+      if (app.status === 'submitted' || app.status === 'screening') {
+        updates.status = 'prescreening_review';
+      }
+      updates.rejectionReason = undefined;
+    } else if (decision.outcome === 'shortlisted') {
       const currentAnalysts = this.getAnalysts();
-      const defaultAnalyst = currentAnalysts.find((a) => a.isActive !== false) || currentAnalysts[0] || MOCK_ANALYSTS[0];
+      const defaultAnalyst =
+        currentAnalysts.find((a) => a.isActive !== false) ||
+        currentAnalysts[0] ||
+        MOCK_ANALYSTS[0];
       updates.status = 'shortlisted';
+      updates.rejectionReason = undefined;
       if (!app.assignedAnalystId && defaultAnalyst) {
         updates.assignedAnalystId = defaultAnalyst.id;
         updates.assignedAnalystName = defaultAnalyst.name;
@@ -1238,7 +1133,7 @@ export class GrantStore {
         recipientName: app.applicant.fullName,
         recipientRole: 'applicant',
         subject: `Grant Application Shortlisted: ${app.company.name} [${app.id}]`,
-        body: `Dear ${app.applicant.fullName},\n\nWe are pleased to inform you that your proposal "${app.technology.productName}" has achieved a composite evaluation score of ${composite}%, passing the commercialization baseline threshold (${baseline}%).\n\nYour application has been assigned to Lead Grant Analyst ${defaultAnalyst?.name || 'MRANTI Analyst'} for financial and commercial due diligence.\n\nWarm regards,\nCommercialization Grant Secretariat`,
+        body: `Dear ${app.applicant.fullName},\n\nWe are pleased to inform you that following independent prescreening across Sections A–F by two MRANTI analysts, your proposal "${app.technology.productName}" received unanimous support (2 Shortlist votes) and has been Shortlisted.\n\nYour application has been assigned to Lead Grant Analyst ${defaultAnalyst?.name || 'MRANTI Analyst'} for due diligence.\n\nWarm regards,\nCommercialization Grant Secretariat`,
         templateType: 'APPLICANT_SHORTLISTED',
       });
 
@@ -1249,14 +1144,53 @@ export class GrantStore {
           recipientEmail: defaultAnalyst.email,
           recipientName: defaultAnalyst.name,
           recipientRole: 'analyst',
-          subject: `New Shortlisted Dossier Assigned: ${app.company.name} (${composite}%)`,
-          body: `Hi ${defaultAnalyst.name},\n\nApplication ${app.id} (${app.company.name}) has met the shortlist threshold with a composite score of ${composite}% from Reviewers 1 & 2.\n\nPlease initiate due diligence checks.\n\nGrant Operations Desk`,
+          subject: `New Shortlisted Dossier Assigned: ${app.company.name} [${app.id}]`,
+          body: `Hi ${defaultAnalyst.name},\n\nApplication ${app.id} (${app.company.name}) received 2/2 Shortlist votes during prescreening (Sections A–F).\n\nPlease initiate due diligence checks.\n\nGrant Operations Desk`,
           templateType: 'SHORTLIST_ANALYST_ALERT',
         });
       }
+    } else if (decision.outcome === 'group_discussion') {
+      updates.status = 'group_deliberation';
+      updates.rejectionReason = undefined;
+
+      const reason1 = v1
+        ? `${v1.reviewerName} (${v1.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}): "${v1.justification}"`
+        : '';
+      const reason2 = v2
+        ? `${v2.reviewerName} (${v2.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}): "${v2.justification}"`
+        : '';
+
+      this.dispatchEmail({
+        applicationId: app.id,
+        companyName: app.company.name,
+        recipientEmail: 'deliberation@mranti.my',
+        recipientName: 'Team Deliberation Panel',
+        recipientRole: 'committee',
+        subject: `[Split Vote - Discuss in Group] ${app.company.name} [${app.id}]`,
+        body: `Team Deliberation Alert,\n\nApplication ${app.id} (${app.company.name} - "${app.technology.productName}") received a split prescreening vote (1 Shortlist + 1 Do not shortlist) and has been flagged for group discussion.\n\nBoth Reasons:\n- ${reason1}\n- ${reason2}\n\nPlease schedule team deliberation to determine whether the applicant is invited to interview.\n\nGrant Operations Desk`,
+        templateType: 'CLARIFICATION_REQUIRED',
+      });
+    } else {
+      // 2 Do not shortlist votes -> Rejected
+      updates.status = 'rejected';
+      const firstLine = (v1?.justification || v2?.justification || 'Application did not meet minimum prescreening requirements across Sections A–F.')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const oneLineReason = firstLine.length > 180 ? `${firstLine.slice(0, 177)}...` : firstLine;
+      updates.rejectionReason = oneLineReason;
+
+      this.dispatchEmail({
+        applicationId: app.id,
+        companyName: app.company.name,
+        recipientEmail: app.applicant.email,
+        recipientName: app.applicant.fullName,
+        recipientRole: 'applicant',
+        subject: `Commercialize Grant Prescreening Outcome: ${app.company.name} [${app.id}]`,
+        body: `Dear ${app.applicant.fullName},\n\nThank you for submitting your application "${app.technology.productName}" (${app.id}) for the Commercialize Grant (Dana Pengkomersialan).\n\nFollowing independent prescreening across Sections A–F by two analysts (2 Do not shortlist votes), we regret to inform you that your application has not been shortlisted at this stage.\n\nPrescreening decision reason: ${oneLineReason}\n\nWe encourage you to address the above area and welcome future submissions.\n\nWarm regards,\nCommercialization Grant Secretariat`,
+        templateType: 'APPLICATION_REJECTED',
+      });
     }
 
-    void this.syncReviewToSupabase(appId, scoreRecord);
     return this.updateApplication(appId, updates);
   }
 
@@ -1413,11 +1347,9 @@ export class GrantStore {
   static resetToDefault(): void {
     localStorage.removeItem(STORAGE_KEYS.APPLICATIONS);
     localStorage.removeItem(STORAGE_KEYS.NOTIFICATIONS);
-    localStorage.removeItem(STORAGE_KEYS.BASELINE);
     localStorage.removeItem(STORAGE_KEYS.ANALYSTS);
     this.saveApplications(INITIAL_APPLICATIONS);
     this.saveNotifications(INITIAL_NOTIFICATIONS);
-    this.setBaselineThreshold(DEFAULT_BASELINE);
     this.saveAnalysts(MOCK_ANALYSTS);
   }
 }

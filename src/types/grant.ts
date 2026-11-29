@@ -1,7 +1,8 @@
 export type GrantStatus =
   | 'submitted'
   | 'screening'
-  | 'scoring_review'
+  | 'prescreening_review'
+  | 'group_deliberation'
   | 'shortlisted'
   | 'analyst_due_diligence'
   | 'committee_approval'
@@ -184,29 +185,33 @@ export interface DocumentAttachment {
   uploadedAt: string;
 }
 
-export interface RubricCriteriaScores {
-  marketPotential: number;     // 1-10 (Weight 25%)
-  techFeasibility: number;     // 1-10 (Weight 25%)
-  teamCapability: number;      // 1-10 (Weight 20%)
-  financialSoundness: number;  // 1-10 (Weight 20%)
-  ecosystemImpact: number;     // 1-10 (Weight 10%)
+export type ChecklistMeetChoice = 'Meets' | 'No';
+export type ChecklistSufficientChoice = 'Sufficient' | 'Insufficient';
+
+export interface PrescreeningChecklist {
+  sectionA: ChecklistMeetChoice; // Eligible applicant category and organisation or team identified
+  sectionB: ChecklistMeetChoice; // Declared Malaysian ownership meets programme requirements
+  sectionC: ChecklistMeetChoice; // Stated TRL and demonstration indicate TRL 7 or above
+  sectionD: ChecklistMeetChoice; // Stated CRL and customer validation indicate CRL 3 or above
+  sectionE: ChecklistSufficientChoice; // Proposed activities and costs are clear and within RM1 million
+  sectionF: ChecklistSufficientChoice; // Technology, funding need and commercialisation outcome are clear
 }
 
-export interface ReviewerScore {
+export type PrescreeningVoteOption = 'shortlist' | 'do_not_shortlist';
+
+export type PrescreeningOutcome =
+  | 'pending'
+  | 'shortlisted'
+  | 'group_discussion'
+  | 'rejected';
+
+export interface AnalystPrescreeningVote {
   reviewerId: string;
   reviewerName: string;
   reviewerRole: string;
-  scores: RubricCriteriaScores;
-  criterionRemarks: {
-    marketPotential: string;
-    techFeasibility: string;
-    teamCapability: string;
-    financialSoundness: string;
-    ecosystemImpact: string;
-  };
-  totalWeightedScore: number; // 0 - 100%
-  recommendation: 'recommend_shortlist' | 'needs_revision' | 'reject';
-  generalRemarks: string;
+  checklist: PrescreeningChecklist;
+  overallVote: PrescreeningVoteOption;
+  justification: string;
   evaluatedAt: string;
 }
 
@@ -220,7 +225,7 @@ export interface SupplementarySubmission {
 }
 
 export interface GrantApplication {
-  id: string; // e.g., CRG-2026-0841
+  id: string; // e.g., CRG-2026-0841 or DPF00002
   submissionSource: 'portal' | 'jotform_webhook';
   jotformSubmissionId?: string;
   status: GrantStatus;
@@ -230,11 +235,11 @@ export interface GrantApplication {
   market: MarketInfo;
   documents: DocumentAttachment[];
   declarations?: Form1Declarations; // Section G
-  assignedReviewers: [string, string]; // [reviewer1Id, reviewer2Id]
-  reviewer1Score?: ReviewerScore;
-  reviewer2Score?: ReviewerScore;
-  compositeScore?: number; // Average of both reviewers
-  baselinePassed?: boolean;
+  assignedReviewers: [string, string]; // [analyst1Id, analyst2Id]
+  reviewer1Vote?: AnalystPrescreeningVote;
+  reviewer2Vote?: AnalystPrescreeningVote;
+  prescreeningOutcome?: PrescreeningOutcome;
+  rejectionReason?: string;
   assignedAnalystId?: string;
   assignedAnalystName?: string;
   analystNotes?: string;

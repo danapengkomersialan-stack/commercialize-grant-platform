@@ -434,6 +434,11 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
                         app.assignedReviewers?.[0] === analyst.id ||
                         app.assignedReviewers?.[1] === analyst.id
                     ).length;
+                    const pendingVotesCount = applications.filter(
+                      (app) =>
+                        (app.assignedReviewers?.[0] === analyst.id && !app.reviewer1Vote) ||
+                        (app.assignedReviewers?.[1] === analyst.id && !app.reviewer2Vote)
+                    ).length;
                     const dueDiligenceCount = applications.filter(
                       (app) =>
                         app.assignedAnalystId === analyst.id ||
@@ -476,13 +481,21 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
                           </span>
                         </td>
                         <td className="p-3 text-center">
-                          <div className="inline-flex items-center gap-1">
+                          <div className="inline-flex flex-wrap items-center justify-center gap-1">
                             <span
                               className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 font-mono font-bold text-[11px]"
                               title="Assigned Form 1 Reviews (Reviewer 1 / Reviewer 2)"
                             >
                               {form1ReviewsCount} F1
                             </span>
+                            {pendingVotesCount > 0 && (
+                              <span
+                                className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300 font-mono font-bold text-[11px]"
+                                title="Form 1 applications awaiting this analyst's Section A–F vote"
+                              >
+                                {pendingVotesCount} Pending
+                              </span>
+                            )}
                             <span
                               className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono font-bold text-[11px]"
                               title="Assigned Due Diligence Cases"

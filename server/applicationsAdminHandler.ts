@@ -60,17 +60,12 @@ export async function handleApplicationsAdminRequest(
   if (method === 'GET') {
     try {
       if (supabase) {
-        const [appsRes, reviewsRes, settingsRes, notesRes, analystsRes] = await Promise.all([
+        const [appsRes, reviewsRes, notesRes, analystsRes] = await Promise.all([
           supabase
             .from('applications')
             .select('*, company:companies(*)')
             .order('created_at', { ascending: false }),
           supabase.from('reviews').select('*'),
-          supabase
-            .from('grant_settings')
-            .select('baseline_threshold')
-            .eq('key', 'global')
-            .maybeSingle(),
           supabase
             .from('email_notifications')
             .select('*')
@@ -92,10 +87,6 @@ export async function handleApplicationsAdminRequest(
           backend: 'supabase_rest',
           applications: appsRes.data || [],
           reviews: reviewsRes.data || [],
-          baselineThreshold:
-            typeof settingsRes.data?.baseline_threshold === 'number'
-              ? Number(settingsRes.data.baseline_threshold)
-              : 75.0,
           notifications: notesRes.data || [],
           analysts: analystsRes.data || [],
         });
@@ -103,7 +94,7 @@ export async function handleApplicationsAdminRequest(
       }
 
       if (pool) {
-        const [appsRes, reviewsRes, settingsRes, notesRes, analystsRes] = await Promise.all([
+        const [appsRes, reviewsRes, notesRes, analystsRes] = await Promise.all([
           pool.query(
             `SELECT a.*, row_to_json(c.*) AS company
              FROM applications a
@@ -111,7 +102,6 @@ export async function handleApplicationsAdminRequest(
              ORDER BY a.created_at DESC`
           ),
           pool.query(`SELECT * FROM reviews`),
-          pool.query(`SELECT baseline_threshold FROM grant_settings WHERE key = 'global' LIMIT 1`),
           pool.query(`SELECT * FROM email_notifications ORDER BY sent_at DESC LIMIT 100`),
           pool.query(`SELECT id, name, email, specialization, active_cases_count, is_active, created_at FROM analysts ORDER BY created_at ASC`),
         ]);
@@ -121,10 +111,6 @@ export async function handleApplicationsAdminRequest(
           backend: 'postgres_direct',
           applications: appsRes.rows || [],
           reviews: reviewsRes.rows || [],
-          baselineThreshold:
-            settingsRes.rows[0]?.baseline_threshold !== undefined
-              ? Number(settingsRes.rows[0].baseline_threshold)
-              : 75.0,
           notifications: notesRes.rows || [],
           analysts: analystsRes.rows || [],
         });

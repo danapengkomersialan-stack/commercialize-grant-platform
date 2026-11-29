@@ -9,9 +9,12 @@ import { MOCK_ANALYSTS } from '../../data/mockData';
 import { GrantStore } from '../../services/grantStore';
 import { resolveReviewerIdentity } from '../../services/reviewerAssignment';
 import {
+  PRESCREENING_SECTIONS,
+  evaluatePrescreeningOutcome,
+} from '../../services/prescreeningOutcome';
+import {
   Search,
   Filter,
-  Sliders,
   UserCheck,
   Award,
   ChevronRight,
@@ -42,11 +45,11 @@ import {
   ShieldCheck,
   FileCode,
   MessageSquare,
-  Quote,
   Users,
   ClipboardCheck,
   AlertTriangle,
   RefreshCw,
+  XCircle,
 } from 'lucide-react';
 import {
   FORM1_DECLARATION_ITEMS,
@@ -59,12 +62,11 @@ import { AppLanguage, UI_COPY, formatYesNo } from '../../constants/i18n';
 interface GrantCRMProps {
   applications: GrantApplication[];
   analysts?: AnalystProfile[];
-  baselineThreshold: number;
-  onUpdateBaseline: (val: number) => void;
   onOpenReviewModal: (app: GrantApplication) => void;
   onAssignAnalyst: (appId: string, analystId: string) => void;
   onUpdateStatus: (appId: string, status: GrantStatus) => void;
   onOpenEmailCenterWithRecipient?: (app: GrantApplication) => void;
+  onPingGoogleChat?: (app: GrantApplication) => Promise<void> | void;
   onDataRefresh?: () => void;
   onSyncFromSupabase?: () => Promise<any> | void;
   isSyncingDb?: boolean;
@@ -72,61 +74,66 @@ interface GrantCRMProps {
   forcedViewMode?: 'table' | 'kanban';
 }
 
-const CRITERIA_METADATA = [
-  {
-    key: 'marketPotential' as const,
-    label: '1. Commercial Potential & Market Demand',
-    weight: '25%',
-    icon: TrendingUp,
-    description: 'Market pull, customer validation, addressable market sizing (TAM/SAM/SOM), and competition barrier.',
-  },
-  {
-    key: 'techFeasibility' as const,
-    label: '2. Technical Feasibility & TRL Validation',
-    weight: '25%',
-    icon: Cpu,
-    description: 'Working prototype verification, TRL 6-9 stage evidence, patent/IP defensibility, and production readiness.',
-  },
-  {
-    key: 'teamCapability' as const,
-    label: '3. Team Execution & Governance',
-    weight: '20%',
-    icon: User,
-    description: 'Founders track record, technical leadership credentials, operational team depth, and execution capacity.',
-  },
-  {
-    key: 'financialSoundness' as const,
-    label: '4. Financial Soundness & Fund Utilization',
-    weight: '15%',
-    icon: DollarSign,
-    description: 'Realistic capex tooling budget, quotation transparency, milestone cost justification, and financial health.',
-  },
-  {
-    key: 'ecosystemImpact' as const,
-    label: '5. Socio-Economic & National Ecosystem Impact',
-    weight: '15%',
-    icon: Globe,
-    description: 'High-skilled employment creation in Malaysia, import substitution, supply chain localization, and ESG/food security.',
-  },
-];
-
 const PIPELINE_STAGES: { key: GrantStatus; label: string; countColor: string }[] = [
   { key: 'submitted', label: '1. New Submissions', countColor: 'bg-slate-200 text-slate-800' },
-  { key: 'scoring_review', label: '2. Scoring Review (2 Reviewers)', countColor: 'bg-amber-100 text-amber-800' },
-  { key: 'shortlisted', label: '3. Shortlisted Baseline Met', countColor: 'bg-sky-100 text-sky-800' },
-  { key: 'analyst_due_diligence', label: '4. Analyst Due Diligence', countColor: 'bg-indigo-100 text-indigo-800' },
-  { key: 'awarded', label: '5. Grant Awarded', countColor: 'bg-emerald-100 text-emerald-800' },
+  { key: 'prescreening_review', label: '2. Prescreening (2 Analysts)', countColor: 'bg-amber-100 text-amber-800' },
+  { key: 'group_deliberation', label: '3. Group Discussion (Split Vote)', countColor: 'bg-orange-100 text-orange-800' },
+  { key: 'shortlisted', label: '4. Shortlisted', countColor: 'bg-sky-100 text-sky-800' },
+  { key: 'analyst_due_diligence', label: '5. Analyst Due Diligence', countColor: 'bg-indigo-100 text-indigo-800' },
+  { key: 'awarded', label: '6. Grant Awarded', countColor: 'bg-emerald-100 text-emerald-800' },
+  { key: 'rejected', label: '7. Rejected', countColor: 'bg-rose-100 text-rose-800' },
 ];
+
+function getPrescreeningSummary(app: GrantApplication) {
+  const evaluated = evaluatePrescreeningOutcome(app.reviewer1Vote, app.reviewer2Vote);
+  const outcome =
+    evaluated.bothSubmitted
+      ? evaluated.outcome
+      : app.prescreeningOutcome && app.prescreeningOutcome !== 'pending'
+      ? app.prescreeningOutcome
+      : evaluated.outcome;
+  const voteCount = [app.reviewer1Vote, app.reviewer2Vote].filter(Boolean).length;
+
+  if (outcome === 'shortlisted') {
+    return {
+      outcome,
+      voteCount,
+      shortLabel: 'Shortlisted (2/2)',
+      badgeClass: 'text-emerald-800 bg-emerald-50 border-emerald-200',
+    };
+  }
+  if (outcome === 'group_discussion') {
+    return {
+      outcome,
+      voteCount,
+      shortLabel: 'Group Discussion (1-1)',
+      badgeClass: 'text-amber-800 bg-amber-50 border-amber-200',
+    };
+  }
+  if (outcome === 'rejected') {
+    return {
+      outcome,
+      voteCount,
+      shortLabel: 'Rejected (2/2)',
+      badgeClass: 'text-rose-800 bg-rose-50 border-rose-200',
+    };
+  }
+  return {
+    outcome: 'pending' as const,
+    voteCount,
+    shortLabel: `Pending (${voteCount}/2)`,
+    badgeClass: 'text-slate-600 bg-slate-100 border-slate-200',
+  };
+}
 
 export const GrantCRM: React.FC<GrantCRMProps> = ({
   applications,
   analysts = MOCK_ANALYSTS,
-  baselineThreshold,
-  onUpdateBaseline,
   onOpenReviewModal,
   onAssignAnalyst,
   onUpdateStatus,
   onOpenEmailCenterWithRecipient,
+  onPingGoogleChat,
   onDataRefresh,
   onSyncFromSupabase,
   isSyncingDb = false,
@@ -138,10 +145,65 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
   const activeViewMode = forcedViewMode || viewMode;
   const [searchQuery, setSearchQuery] = useState('');
   const [filterSector, setFilterSector] = useState<string>('all');
+  const [selectedAnalystId, setSelectedAnalystId] = useState<string>(() => {
+    if (typeof window === 'undefined') return 'all';
+    return localStorage.getItem('grant_selected_analyst_id') || 'all';
+  });
+  const [queueFilter, setQueueFilter] = useState<
+    'all' | 'needs_my_vote' | 'waiting_co_analyst' | 'pending_prescreening' | 'group_discussion' | 'shortlisted'
+  >('all');
+  const [pingingAppId, setPingingAppId] = useState<string | null>(null);
   const [selectedAppForDetail, setSelectedAppForDetail] = useState<GrantApplication | null>(null);
   const [copiedForm2Link, setCopiedForm2Link] = useState(false);
   const [dossierTab, setDossierTab] = useState<'overview' | 'form1' | 'scoring' | 'form2' | 'documents' | 'raw'>('overview');
   const [scoringViewMode, setScoringViewMode] = useState<'cards' | 'comparison'>('cards');
+
+  const handleSelectAnalystView = (nextAnalystId: string) => {
+    setSelectedAnalystId(nextAnalystId);
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('grant_selected_analyst_id', nextAnalystId);
+    }
+    setQueueFilter('all');
+  };
+
+  const triggerPingGoogleChat = async (app: GrantApplication) => {
+    if (!onPingGoogleChat) return;
+    setPingingAppId(app.id);
+    try {
+      await onPingGoogleChat(app);
+    } finally {
+      setPingingAppId(null);
+    }
+  };
+
+  const doesAnalystNeedVote = (app: GrantApplication, analystId: string) =>
+    (app.assignedReviewers?.[0] === analystId && !app.reviewer1Vote) ||
+    (app.assignedReviewers?.[1] === analystId && !app.reviewer2Vote);
+
+  const isWaitingOnCoAnalyst = (app: GrantApplication, analystId: string) =>
+    (app.assignedReviewers?.[0] === analystId && Boolean(app.reviewer1Vote) && !app.reviewer2Vote) ||
+    (app.assignedReviewers?.[1] === analystId && Boolean(app.reviewer2Vote) && !app.reviewer1Vote);
+
+  const selectedAnalystObj = useMemo(
+    () => analysts.find((a) => a.id === selectedAnalystId),
+    [analysts, selectedAnalystId]
+  );
+
+  const pendingCountByAnalyst = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const a of analysts) counts.set(a.id, 0);
+    for (const app of applications) {
+      const r1 = app.assignedReviewers?.[0];
+      const r2 = app.assignedReviewers?.[1];
+      if (r1 && !app.reviewer1Vote) {
+        counts.set(r1, (counts.get(r1) || 0) + 1);
+      }
+      if (r2 && r2 !== r1 && !app.reviewer2Vote) {
+        counts.set(r2, (counts.get(r2) || 0) + 1);
+      }
+    }
+    return counts;
+  }, [applications, analysts]);
 
   const handleSimulateApplicantForm2 = (app: GrantApplication) => {
     const payload = {
@@ -169,122 +231,306 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
     }
   };
 
-  // Filtered applications
-  const filteredApps = useMemo(() => {
+  // Base search + sector + "Viewing as" analyst filter
+  const analystScopedApps = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return applications.filter((app) => {
+      const a1Name = resolveReviewerIdentity(app.assignedReviewers?.[0], analysts)?.name || '';
+      const a2Name = resolveReviewerIdentity(app.assignedReviewers?.[1], analysts)?.name || '';
+
       const matchSearch =
-        searchQuery === '' ||
-        app.company.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        app.technology.productName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        app.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        app.applicant.fullName.toLowerCase().includes(searchQuery.toLowerCase());
+        q === '' ||
+        app.company.name.toLowerCase().includes(q) ||
+        app.technology.productName.toLowerCase().includes(q) ||
+        app.id.toLowerCase().includes(q) ||
+        app.applicant.fullName.toLowerCase().includes(q) ||
+        a1Name.toLowerCase().includes(q) ||
+        a2Name.toLowerCase().includes(q) ||
+        (app.assignedAnalystName || '').toLowerCase().includes(q);
 
       const matchSector = filterSector === 'all' || app.company.sector === filterSector;
-      return matchSearch && matchSector;
+      if (!matchSearch || !matchSector) return false;
+
+      if (selectedAnalystId !== 'all') {
+        const isR1 = app.assignedReviewers?.[0] === selectedAnalystId;
+        const isR2 = app.assignedReviewers?.[1] === selectedAnalystId;
+        const isDd =
+          app.assignedAnalystId === selectedAnalystId ||
+          (selectedAnalystObj &&
+            app.assignedAnalystName?.toLowerCase() === selectedAnalystObj.name.toLowerCase());
+        return isR1 || isR2 || isDd;
+      }
+
+      return true;
     });
-  }, [applications, searchQuery, filterSector]);
+  }, [applications, analysts, searchQuery, filterSector, selectedAnalystId, selectedAnalystObj]);
+
+  const queueCounts = useMemo(() => {
+    let pendingPrescreening = 0;
+    let groupDiscussion = 0;
+    let shortlisted = 0;
+    let needsMyVote = 0;
+    let waitingCoAnalyst = 0;
+
+    for (const app of analystScopedApps) {
+      const summary = getPrescreeningSummary(app);
+      if (summary.outcome === 'pending') pendingPrescreening++;
+      if (summary.outcome === 'group_discussion' || app.status === 'group_deliberation') groupDiscussion++;
+      if (summary.outcome === 'shortlisted' || app.status === 'shortlisted') shortlisted++;
+      if (selectedAnalystId !== 'all') {
+        if (doesAnalystNeedVote(app, selectedAnalystId)) needsMyVote++;
+        if (isWaitingOnCoAnalyst(app, selectedAnalystId)) waitingCoAnalyst++;
+      }
+    }
+
+    return {
+      all: analystScopedApps.length,
+      pendingPrescreening,
+      groupDiscussion,
+      shortlisted,
+      needsMyVote,
+      waitingCoAnalyst,
+    };
+  }, [analystScopedApps, selectedAnalystId]);
+
+  // Final queue-filtered applications
+  const filteredApps = useMemo(() => {
+    if (queueFilter === 'all') return analystScopedApps;
+
+    return analystScopedApps.filter((app) => {
+      const summary = getPrescreeningSummary(app);
+      if (queueFilter === 'needs_my_vote' && selectedAnalystId !== 'all') {
+        return doesAnalystNeedVote(app, selectedAnalystId);
+      }
+      if (queueFilter === 'waiting_co_analyst' && selectedAnalystId !== 'all') {
+        return isWaitingOnCoAnalyst(app, selectedAnalystId);
+      }
+      if (queueFilter === 'pending_prescreening') {
+        return summary.outcome === 'pending';
+      }
+      if (queueFilter === 'group_discussion') {
+        return summary.outcome === 'group_discussion' || app.status === 'group_deliberation';
+      }
+      if (queueFilter === 'shortlisted') {
+        return summary.outcome === 'shortlisted' || app.status === 'shortlisted';
+      }
+      return true;
+    });
+  }, [analystScopedApps, queueFilter, selectedAnalystId]);
 
   return (
-    <div className="space-y-6">
-      {/* Top Controls & Baseline Setting Bar */}
-      <div className="bg-white border border-slate-200 rounded-lg p-5 shadow-xs flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[280px]">
-          <div className="relative flex-1 max-w-md">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t.searchPlaceholder}
-              className="w-full text-xs pl-9 pr-3 py-2 border border-slate-200 rounded-md focus:ring-1 focus:ring-sky-500"
-            />
+    <div className="space-y-4">
+      {/* Top Controls & Analyst Queue Filter Bar */}
+      <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[280px]">
+            <div className="relative flex-1 min-w-[210px] max-w-sm">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={t.searchPlaceholder}
+                className="w-full text-xs pl-9 pr-3 py-2 border border-slate-200 rounded-md focus:ring-1 focus:ring-sky-500"
+              />
+            </div>
+
+            <select
+              value={filterSector}
+              onChange={(e) => setFilterSector(e.target.value)}
+              className="text-xs border border-slate-200 rounded-md px-3 py-2 bg-slate-50 font-medium text-slate-800"
+            >
+              <option value="all">{t.allSectors} ({applications.length})</option>
+              <option value="AgriTech & Food Security">AgriTech & Food Security</option>
+              <option value="Deep Tech & AI">Deep Tech & AI</option>
+              <option value="Clean Energy & Mobility">Clean Energy & Mobility</option>
+              <option value="Digital Health & Biotech">Digital Health & Biotech</option>
+              <option value="Smart Manufacturing & IoT">Smart Manufacturing & IoT</option>
+              <option value="Creative Multimedia & FinTech">Creative Multimedia & FinTech</option>
+            </select>
+
+            <div className="flex items-center gap-1.5">
+              <UserCheck className="w-3.5 h-3.5 text-sky-700 shrink-0" />
+              <select
+                value={selectedAnalystId}
+                onChange={(e) => handleSelectAnalystView(e.target.value)}
+                title="Filter applications assigned to a specific analyst"
+                className={`text-xs border rounded-md px-2.5 py-2 font-semibold transition-colors ${
+                  selectedAnalystId !== 'all'
+                    ? 'border-sky-300 bg-sky-50 text-sky-900'
+                    : 'border-slate-200 bg-slate-50 text-slate-800'
+                }`}
+              >
+                <option value="all">Viewing as: All Analysts</option>
+                {analysts
+                  .filter((a) => a.isActive !== false || a.id === selectedAnalystId)
+                  .map((a) => {
+                    const pendingCount = pendingCountByAnalyst.get(a.id) || 0;
+                    return (
+                      <option key={a.id} value={a.id}>
+                        {a.name} ({pendingCount} pending)
+                      </option>
+                    );
+                  })}
+              </select>
+            </div>
           </div>
 
-          <select
-            value={filterSector}
-            onChange={(e) => setFilterSector(e.target.value)}
-            className="text-xs border border-slate-200 rounded-md px-3 py-2 bg-slate-50 font-medium text-slate-800"
-          >
-            <option value="all">{t.allSectors} ({applications.length})</option>
-            <option value="AgriTech & Food Security">AgriTech & Food Security</option>
-            <option value="Deep Tech & AI">Deep Tech & AI</option>
-            <option value="Clean Energy & Mobility">Clean Energy & Mobility</option>
-            <option value="Digital Health & Biotech">Digital Health & Biotech</option>
-            <option value="Smart Manufacturing & IoT">Smart Manufacturing & IoT</option>
-            <option value="Creative Multimedia & FinTech">Creative Multimedia & FinTech</option>
-          </select>
-        </div>
-
-        {/* Shortlist Baseline Configurator */}
-        <div className="flex items-center gap-4 bg-slate-50 border border-slate-200 p-2.5 rounded-lg text-xs">
-          <div>
-            <span className="font-semibold text-slate-700 block">{t.baselineTitle}</span>
-            <span className="text-[11px] text-slate-500">{t.baselineSubtitle}</span>
-          </div>
           <div className="flex items-center gap-2">
-            <input
-              type="range"
-              min="60"
-              max="90"
-              step="5"
-              value={baselineThreshold}
-              onChange={(e) => onUpdateBaseline(Number(e.target.value))}
-              className="w-24 accent-sky-600"
-            />
-            <span className="font-mono font-bold text-sky-800 bg-white border border-sky-200 px-2 py-0.5 rounded text-xs">
-              {baselineThreshold}%
-            </span>
+            {/* View Toggle (hidden when page locks view mode) */}
+            {!forcedViewMode && (
+              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('kanban')}
+                  className={`px-3 py-1.5 rounded transition-all ${
+                    activeViewMode === 'kanban' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+                  }`}
+                >
+                  {t.kanbanBtn}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  className={`px-3 py-1.5 rounded transition-all ${
+                    activeViewMode === 'table' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+                  }`}
+                >
+                  {t.tableBtn}
+                </button>
+              </div>
+            )}
+
+            {onSyncFromSupabase && (
+              <button
+                type="button"
+                onClick={() => onSyncFromSupabase()}
+                disabled={isSyncingDb}
+                title="Fetch latest Jotform & CRM applications from Supabase"
+                className="px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md flex items-center gap-1.5 transition-colors disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingDb ? 'animate-spin' : ''}`} />
+                <span>{isSyncingDb ? 'Syncing...' : 'Sync Supabase'}</span>
+              </button>
+            )}
           </div>
         </div>
 
-        {/* View Toggle (hidden when page locks view mode) */}
-        {!forcedViewMode && (
-          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-md text-xs font-semibold">
+        {/* Analyst Queue Counter Strip */}
+        <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setViewMode('kanban')}
-              className={`px-3 py-1.5 rounded transition-all ${
-                activeViewMode === 'kanban' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
+              onClick={() => setQueueFilter('all')}
+              className={`px-2.5 py-1 rounded-md font-semibold border transition-all ${
+                queueFilter === 'all'
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
-              {t.kanbanBtn}
+              {selectedAnalystId === 'all' ? 'All Applications' : 'All Assigned to Me'} ({queueCounts.all})
             </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('table')}
-              className={`px-3 py-1.5 rounded transition-all ${
-                activeViewMode === 'table' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
-              }`}
-            >
-              {t.tableBtn}
-            </button>
-          </div>
-        )}
 
-        {onSyncFromSupabase && (
-          <button
-            type="button"
-            onClick={() => onSyncFromSupabase()}
-            disabled={isSyncingDb}
-            title="Fetch latest Jotform & CRM applications from Supabase"
-            className="px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md flex items-center gap-1.5 transition-colors disabled:opacity-60"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isSyncingDb ? 'animate-spin' : ''}`} />
-            <span>{isSyncingDb ? 'Syncing...' : 'Sync Supabase'}</span>
-          </button>
-        )}
+            {selectedAnalystId !== 'all' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setQueueFilter('needs_my_vote')}
+                  className={`px-2.5 py-1 rounded-md font-semibold border transition-all flex items-center gap-1.5 ${
+                    queueFilter === 'needs_my_vote'
+                      ? 'bg-amber-600 text-white border-amber-600'
+                      : queueCounts.needsMyVote > 0
+                      ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                      : 'bg-slate-50 text-slate-500 border-slate-200'
+                  }`}
+                >
+                  <Clock className="w-3 h-3" />
+                  Needs My Vote ({queueCounts.needsMyVote})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQueueFilter('waiting_co_analyst')}
+                  className={`px-2.5 py-1 rounded-md font-semibold border transition-all ${
+                    queueFilter === 'waiting_co_analyst'
+                      ? 'bg-sky-700 text-white border-sky-700'
+                      : 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100'
+                  }`}
+                >
+                  Waiting on Co-Analyst ({queueCounts.waitingCoAnalyst})
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setQueueFilter('pending_prescreening')}
+                className={`px-2.5 py-1 rounded-md font-semibold border transition-all flex items-center gap-1.5 ${
+                  queueFilter === 'pending_prescreening'
+                    ? 'bg-amber-600 text-white border-amber-600'
+                    : queueCounts.pendingPrescreening > 0
+                    ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                    : 'bg-slate-50 text-slate-500 border-slate-200'
+                }`}
+              >
+                <Clock className="w-3 h-3" />
+                Pending Prescreening ({queueCounts.pendingPrescreening})
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setQueueFilter('group_discussion')}
+              className={`px-2.5 py-1 rounded-md font-semibold border transition-all ${
+                queueFilter === 'group_discussion'
+                  ? 'bg-orange-600 text-white border-orange-600'
+                  : 'bg-orange-50 text-orange-800 border-orange-200 hover:bg-orange-100'
+              }`}
+            >
+              Group Discussion ({queueCounts.groupDiscussion})
+            </button>
+
+            {selectedAnalystId === 'all' && (
+              <button
+                type="button"
+                onClick={() => setQueueFilter('shortlisted')}
+                className={`px-2.5 py-1 rounded-md font-semibold border transition-all ${
+                  queueFilter === 'shortlisted'
+                    ? 'bg-emerald-700 text-white border-emerald-700'
+                    : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                }`}
+              >
+                Shortlisted ({queueCounts.shortlisted})
+              </button>
+            )}
+          </div>
+
+          {(selectedAnalystId !== 'all' || queueFilter !== 'all') && (
+            <button
+              type="button"
+              onClick={() => {
+                handleSelectAnalystView('all');
+                setQueueFilter('all');
+              }}
+              className="text-[11px] font-semibold text-sky-700 hover:text-sky-900 hover:underline"
+            >
+              Reset View
+            </button>
+          )}
+        </div>
       </div>
 
       {/* KANBAN VIEW */}
       {activeViewMode === 'kanban' && (
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-4 overflow-x-auto pb-4">
+        <div className="flex gap-3.5 overflow-x-auto pb-4">
           {PIPELINE_STAGES.map((col) => {
             const colApps = filteredApps.filter((a) => {
-              if (col.key === 'submitted') return a.status === 'submitted' || a.status === 'screening';
-              if (col.key === 'scoring_review') return a.status === 'scoring_review';
-              if (col.key === 'shortlisted') return a.status === 'shortlisted';
-              if (col.key === 'analyst_due_diligence') return a.status === 'analyst_due_diligence';
-              if (col.key === 'awarded') return a.status === 'awarded';
+              const st = a.status as string;
+              if (col.key === 'submitted') return st === 'submitted' || st === 'screening';
+              if (col.key === 'prescreening_review') return st === 'prescreening_review' || st === 'scoring_review';
+              if (col.key === 'group_deliberation') return st === 'group_deliberation';
+              if (col.key === 'shortlisted') return st === 'shortlisted';
+              if (col.key === 'analyst_due_diligence') return st === 'analyst_due_diligence' || st === 'committee_approval';
+              if (col.key === 'awarded') return st === 'awarded';
+              if (col.key === 'rejected') return st === 'rejected';
               return false;
             });
 
@@ -292,7 +538,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
               t.stages[col.key as keyof typeof t.stages] || col.label;
 
             return (
-              <div key={col.key} className="bg-slate-100/70 border border-slate-200 rounded-lg p-3 flex flex-col min-w-[260px] max-h-[800px]">
+              <div key={col.key} className="bg-slate-100/70 border border-slate-200 rounded-lg p-3 flex flex-col w-[265px] shrink-0 max-h-[800px]">
                 {/* Column Header */}
                 <div className="flex items-center justify-between pb-3 border-b border-slate-200/80 mb-3">
                   <span className="text-xs font-bold text-slate-900 truncate">{stageLabel}</span>
@@ -308,7 +554,9 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                       {t.noAppsInPhase}
                     </div>
                   ) : (
-                    colApps.map((app) => (
+                    colApps.map((app) => {
+                      const summary = getPrescreeningSummary(app);
+                      return (
                       <div
                         key={app.id}
                         className="bg-white border border-slate-200 rounded-lg p-3.5 shadow-2xs hover:border-slate-400 transition-all space-y-2 text-xs"
@@ -332,36 +580,34 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                           </div>
                         </div>
 
-                        <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                        <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-1">
                           <span className="font-mono font-bold text-slate-900">
                             RM {(app.market.fundingRequested / 1000).toLocaleString()}K
                           </span>
-                          {app.compositeScore ? (
-                            <span className="font-mono font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                              {app.compositeScore}% Score
-                            </span>
-                          ) : (
-                            <span className="text-[10px] text-slate-400">{t.scoresPending}</span>
-                          )}
+                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded border ${summary.badgeClass}`}>
+                            {summary.shortLabel}
+                          </span>
                         </div>
 
                         {/* Reviewer / Analyst badges */}
                         <div className="pt-1 text-[11px] text-slate-500 space-y-0.5">
-                          {app.reviewer1Score && app.reviewer2Score ? (
+                          {summary.voteCount === 2 ? (
                             <div className="text-emerald-700 font-semibold flex items-center gap-1">
                               <CheckCircle2 className="w-3 h-3" /> {t.bothReviewersDone}
                             </div>
                           ) : (
                             <div className="text-amber-700 flex items-center gap-1">
-                              <Clock className="w-3 h-3" /> {t.reviewersProgress}: {app.reviewer1Score ? '1/2' : app.reviewer2Score ? '1/2' : '0/2'}
+                              <Clock className="w-3 h-3" /> {t.reviewersProgress}: {summary.voteCount}/2
                             </div>
                           )}
 
                           {app.assignedReviewers?.length >= 2 && (
                             <div className="text-[10px] text-slate-600 truncate">
-                              R1: {resolveReviewerIdentity(app.assignedReviewers[0], analysts)?.name || app.assignedReviewers[0]}
+                              A1: {resolveReviewerIdentity(app.assignedReviewers[0], analysts)?.name || app.assignedReviewers[0]}
+                              {app.reviewer1Vote ? (app.reviewer1Vote.overallVote === 'shortlist' ? ' (✓)' : ' (✗)') : ''}
                               {' · '}
-                              R2: {resolveReviewerIdentity(app.assignedReviewers[1], analysts)?.name || app.assignedReviewers[1]}
+                              A2: {resolveReviewerIdentity(app.assignedReviewers[1], analysts)?.name || app.assignedReviewers[1]}
+                              {app.reviewer2Vote ? (app.reviewer2Vote.overallVote === 'shortlist' ? ' (✓)' : ' (✗)') : ''}
                             </div>
                           )}
 
@@ -379,23 +625,37 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                             onClick={() => onOpenReviewModal(app)}
                             className="py-1 px-2 text-[11px] font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 rounded border border-sky-200 text-center"
                           >
-                            {t.scoreRubricBtn}
+                            {t.prescreenBtn}
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedAppForDetail(app);
-                              setDossierTab('overview');
-                            }}
-                            className="py-1 px-2.5 text-[11px] font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 rounded border border-slate-200 flex items-center gap-1 shadow-2xs"
-                            title="View Full Application Dossier (Form 1 & Form 2)"
-                          >
-                            <Eye className="w-3.5 h-3.5 text-sky-600" />
-                            <span>{t.viewDossierBtn}</span>
-                          </button>
+                          <div className="flex items-center gap-1">
+                            {onPingGoogleChat && summary.voteCount < 2 && (
+                              <button
+                                type="button"
+                                onClick={() => void triggerPingGoogleChat(app)}
+                                disabled={pingingAppId === app.id}
+                                title="Send Google Chat Space reminder to assigned analysts"
+                                className="p-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded border border-emerald-200 disabled:opacity-50"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedAppForDetail(app);
+                                setDossierTab('overview');
+                              }}
+                              className="py-1 px-2.5 text-[11px] font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 rounded border border-slate-200 flex items-center gap-1 shadow-2xs"
+                              title="View Full Application Dossier (Form 1 & Form 2)"
+                            >
+                              <Eye className="w-3.5 h-3.5 text-sky-600" />
+                              <span>{t.viewDossierBtn}</span>
+                            </button>
+                          </div>
                         </div>
                       </div>
-                    ))
+                    );
+                    })
                   )}
                 </div>
               </div>
@@ -417,7 +677,8 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                   <th className="p-3">{t.tableHeaders.category}</th>
                   <th className="p-3">{t.tableHeaders.trlCrl}</th>
                   <th className="p-3 text-right">{t.tableHeaders.requested}</th>
-                  <th className="p-3 text-center">{t.tableHeaders.score}</th>
+                  <th className="p-3 text-center">{t.tableHeaders.outcome}</th>
+                  <th className="p-3">{t.tableHeaders.assignedAnalysts}</th>
                   <th className="p-3">{t.tableHeaders.status}</th>
                   <th className="p-3 text-right">{t.tableHeaders.actions}</th>
                 </tr>
@@ -425,12 +686,29 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
               <tbody className="divide-y divide-slate-100 text-slate-800">
                 {filteredApps.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="p-8 text-center text-xs text-slate-400">
+                    <td colSpan={10} className="p-8 text-center text-xs text-slate-400">
                       {t.noAppsInPhase}
                     </td>
                   </tr>
                 ) : (
-                  filteredApps.map((app) => (
+                  filteredApps.map((app) => {
+                  const summary = getPrescreeningSummary(app);
+                  const r1Id = app.assignedReviewers?.[0];
+                  const r2Id = app.assignedReviewers?.[1];
+                  const r1Name =
+                    resolveReviewerIdentity(r1Id, analysts)?.name ||
+                    app.reviewer1Vote?.reviewerName ||
+                    r1Id ||
+                    'Unassigned';
+                  const r2Name =
+                    resolveReviewerIdentity(r2Id, analysts)?.name ||
+                    app.reviewer2Vote?.reviewerName ||
+                    r2Id ||
+                    'Unassigned';
+                  const r1NeedsMe = selectedAnalystId !== 'all' && r1Id === selectedAnalystId && !app.reviewer1Vote;
+                  const r2NeedsMe = selectedAnalystId !== 'all' && r2Id === selectedAnalystId && !app.reviewer2Vote;
+
+                  return (
                   <tr key={app.id} className="hover:bg-slate-50 transition-colors">
                     <td className="p-3">
                       <button
@@ -465,13 +743,37 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                       RM {app.market.fundingRequested.toLocaleString()}
                     </td>
                     <td className="p-3 text-center">
-                      {app.compositeScore ? (
-                        <span className="font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                          {app.compositeScore}%
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 text-[11px]">Pending</span>
-                      )}
+                      <span className={`inline-block font-semibold px-2 py-0.5 rounded border text-[11px] whitespace-nowrap ${summary.badgeClass}`}>
+                        {summary.shortLabel}
+                      </span>
+                    </td>
+                    <td className="p-3 text-[11px] min-w-[165px]">
+                      <div className="space-y-1">
+                        <div
+                          className={`flex items-center justify-between gap-1.5 px-1.5 py-0.5 rounded ${
+                            r1NeedsMe ? 'bg-amber-50 border border-amber-200 text-amber-950 font-semibold' : 'text-slate-700'
+                          }`}
+                        >
+                          <span className="truncate max-w-[125px]" title={r1Name}>
+                            A1: {r1Name}
+                          </span>
+                          <span className={app.reviewer1Vote ? 'text-emerald-600 font-bold' : 'text-amber-600 font-semibold'}>
+                            {app.reviewer1Vote ? '✓' : '⏳'}
+                          </span>
+                        </div>
+                        <div
+                          className={`flex items-center justify-between gap-1.5 px-1.5 py-0.5 rounded ${
+                            r2NeedsMe ? 'bg-amber-50 border border-amber-200 text-amber-950 font-semibold' : 'text-slate-700'
+                          }`}
+                        >
+                          <span className="truncate max-w-[125px]" title={r2Name}>
+                            A2: {r2Name}
+                          </span>
+                          <span className={app.reviewer2Vote ? 'text-emerald-600 font-bold' : 'text-amber-600 font-semibold'}>
+                            {app.reviewer2Vote ? '✓' : '⏳'}
+                          </span>
+                        </div>
+                      </div>
                     </td>
                     <td className="p-3 capitalize text-slate-700 font-medium">
                       {app.status.replace(/_/g, ' ')}
@@ -485,6 +787,17 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                         >
                           {t.reviewBtn}
                         </button>
+                        {onPingGoogleChat && summary.voteCount < 2 && (
+                          <button
+                            type="button"
+                            onClick={() => void triggerPingGoogleChat(app)}
+                            disabled={pingingAppId === app.id}
+                            title="Ping Google Chat Space reminder"
+                            className="p-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded hover:bg-emerald-100 disabled:opacity-50"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -500,7 +813,8 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                       </div>
                     </td>
                   </tr>
-                  ))
+                  );
+                  })
                 )}
               </tbody>
             </table>
@@ -536,11 +850,14 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                       Form 2: Awaiting Submission
                     </span>
                   )}
-                  {selectedAppForDetail.compositeScore && (
-                    <span className="text-xs font-bold font-mono px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-300">
-                      Score: {selectedAppForDetail.compositeScore}%
-                    </span>
-                  )}
+                  {(() => {
+                    const summary = getPrescreeningSummary(selectedAppForDetail);
+                    return (
+                      <span className={`text-xs font-bold px-2.5 py-1 rounded-md border ${summary.badgeClass}`}>
+                        Outcome: {summary.shortLabel}
+                      </span>
+                    );
+                  })()}
                 </div>
 
                 <button
@@ -632,17 +949,36 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                         <p className="text-[10px] text-slate-500 mt-0.5">Primary profile, TRL & Capex</p>
                       </div>
 
-                      <div className={`p-2.5 rounded-lg border text-left ${
-                        selectedAppForDetail.compositeScore ? 'bg-emerald-50 border-emerald-300 text-emerald-950' : 'bg-slate-100 border-slate-200'
-                      }`}>
-                        <div className="font-bold flex items-center gap-1 text-[11px]">
-                          {selectedAppForDetail.compositeScore ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> : <Clock className="w-3.5 h-3.5 text-slate-400" />}
-                          <span>2. Scoring Review</span>
-                        </div>
-                        <p className="text-[10px] text-slate-500 mt-0.5">
-                          {selectedAppForDetail.compositeScore ? `Passed: ${selectedAppForDetail.compositeScore}%` : 'Dual evaluators scoring'}
-                        </p>
-                      </div>
+                      {(() => {
+                        const summary = getPrescreeningSummary(selectedAppForDetail);
+                        const boxClass =
+                          summary.outcome === 'shortlisted'
+                            ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                            : summary.outcome === 'group_discussion'
+                            ? 'bg-amber-50 border-amber-300 text-amber-950'
+                            : summary.outcome === 'rejected'
+                            ? 'bg-rose-50 border-rose-300 text-rose-950'
+                            : 'bg-slate-100 border-slate-200';
+                        return (
+                          <div className={`p-2.5 rounded-lg border text-left ${boxClass}`}>
+                            <div className="font-bold flex items-center gap-1 text-[11px]">
+                              {summary.outcome === 'shortlisted' ? (
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                              ) : summary.outcome === 'rejected' ? (
+                                <XCircle className="w-3.5 h-3.5 text-rose-600" />
+                              ) : summary.outcome === 'group_discussion' ? (
+                                <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                              ) : (
+                                <Clock className="w-3.5 h-3.5 text-slate-400" />
+                              )}
+                              <span>2. Prescreening (A–F)</span>
+                            </div>
+                            <p className="text-[10px] text-slate-600 mt-0.5">
+                              {summary.shortLabel}
+                            </p>
+                          </div>
+                        );
+                      })()}
 
                       <div className={`p-2.5 rounded-lg border text-left ${
                         selectedAppForDetail.supplementarySubmissions?.length ? 'bg-indigo-50 border-indigo-300 text-indigo-950' : 'bg-amber-50 border-amber-300 text-amber-950'
@@ -678,8 +1014,18 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-slate-500 text-[11px]">{t.overview.advancePhase}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateStatus(selectedAppForDetail.id, 'group_deliberation');
+                            setSelectedAppForDetail((prev) => (prev ? { ...prev, status: 'group_deliberation' } : null));
+                          }}
+                          className="px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded font-semibold hover:bg-amber-100"
+                        >
+                          Group Discussion
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -709,6 +1055,16 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                           className="px-3 py-1 bg-emerald-600 text-white rounded font-bold hover:bg-emerald-700 shadow-2xs"
                         >
                           {t.overview.awardGrantBtn}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onUpdateStatus(selectedAppForDetail.id, 'rejected');
+                            setSelectedAppForDetail((prev) => (prev ? { ...prev, status: 'rejected' } : null));
+                          }}
+                          className="px-2.5 py-1 bg-rose-50 text-rose-800 border border-rose-200 rounded font-semibold hover:bg-rose-100"
+                        >
+                          Reject
                         </button>
                       </div>
 
@@ -795,38 +1151,58 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                       </div>
                     </div>
 
-                    {/* Card 2: Reviewer Scoring Summary */}
-                    <div className="p-4 border border-slate-200 rounded-xl bg-slate-50/50 space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-slate-900 flex items-center gap-1">
-                          <UserCheck className="w-4 h-4 text-emerald-600" /> Reviewer Rubric
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setDossierTab('scoring')}
-                          className="text-[11px] font-bold text-sky-700 hover:underline"
-                        >
-                          View Scorecard →
-                        </button>
-                      </div>
-                      <div className="space-y-1 text-slate-600">
-                        <div className="flex justify-between items-center">
-                          <span>Composite Score:</span>
-                          <span className="font-mono font-bold text-sm text-emerald-700">
-                            {selectedAppForDetail.compositeScore ? `${selectedAppForDetail.compositeScore}%` : 'Pending'}
-                          </span>
-                        </div>
-                        <div><strong>Reviewer 1:</strong> {selectedAppForDetail.reviewer1Score ? `${selectedAppForDetail.reviewer1Score.reviewerName} (${selectedAppForDetail.reviewer1Score.totalWeightedScore}%)` : 'Pending'}</div>
-                        <div><strong>Reviewer 2:</strong> {selectedAppForDetail.reviewer2Score ? `${selectedAppForDetail.reviewer2Score.reviewerName} (${selectedAppForDetail.reviewer2Score.totalWeightedScore}%)` : 'Pending'}</div>
-                        <div><strong>Baseline Passed:</strong> {selectedAppForDetail.baselinePassed ? '✅ Passed (>=75%)' : 'In Review'}</div>
-                        <div><strong>Section Feedback:</strong> <span className="text-emerald-700 font-semibold">5/5 sections with reviewer comments</span></div>
-                        {selectedAppForDetail.reviewer1Score?.generalRemarks && (
-                          <div className="text-[10px] text-slate-500 italic mt-1 line-clamp-2">
-                            "{selectedAppForDetail.reviewer1Score.generalRemarks}"
+                    {/* Card 2: Two-Analyst Prescreening Decision Summary */}
+                    {(() => {
+                      const summary = getPrescreeningSummary(selectedAppForDetail);
+                      const v1 = selectedAppForDetail.reviewer1Vote;
+                      const v2 = selectedAppForDetail.reviewer2Vote;
+                      return (
+                        <div className="p-4 border border-slate-200 rounded-xl bg-slate-50/50 space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-slate-900 flex items-center gap-1">
+                              <UserCheck className="w-4 h-4 text-emerald-600" /> Prescreening (A–F)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setDossierTab('scoring')}
+                              className="text-[11px] font-bold text-sky-700 hover:underline"
+                            >
+                              View Votes (A–F) →
+                            </button>
                           </div>
-                        )}
-                      </div>
-                    </div>
+                          <div className="space-y-1 text-slate-600">
+                            <div className="flex justify-between items-center">
+                              <span>Decision Outcome:</span>
+                              <span className={`font-bold text-[11px] px-2 py-0.5 rounded border ${summary.badgeClass}`}>
+                                {summary.shortLabel}
+                              </span>
+                            </div>
+                            <div>
+                              <strong>Analyst 1:</strong>{' '}
+                              {v1
+                                ? `${v1.reviewerName} — ${v1.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}`
+                                : 'Pending'}
+                            </div>
+                            <div>
+                              <strong>Analyst 2:</strong>{' '}
+                              {v2
+                                ? `${v2.reviewerName} — ${v2.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}`
+                                : 'Pending'}
+                            </div>
+                            {selectedAppForDetail.rejectionReason && (
+                              <div className="text-[10px] text-rose-700 bg-rose-50 border border-rose-200 rounded p-1.5 mt-1">
+                                <strong>Rejection Reason:</strong> {selectedAppForDetail.rejectionReason}
+                              </div>
+                            )}
+                            {v1?.justification && !selectedAppForDetail.rejectionReason && (
+                              <div className="text-[10px] text-slate-500 italic mt-1 line-clamp-2">
+                                "{v1.justification}"
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     {/* Card 3: Form 2 Due Diligence Summary */}
                     <div className="p-4 border border-indigo-200 rounded-xl bg-indigo-50/40 space-y-2.5">
@@ -1328,48 +1704,148 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                 </div>
               )}
 
-              {/* TAB 3: DUAL REVIEWER SCORING RUBRIC & SECTION COMMENTS */}
-              {dossierTab === 'scoring' && (
+              {/* TAB 3: MRANTI PRESCREENING VOTES (SECTIONS A-F) & DECISION OUTCOMES */}
+              {dossierTab === 'scoring' && (() => {
+                const summary = getPrescreeningSummary(selectedAppForDetail);
+                const v1 = selectedAppForDetail.reviewer1Vote;
+                const v2 = selectedAppForDetail.reviewer2Vote;
+                const a1Name =
+                  resolveReviewerIdentity(selectedAppForDetail.assignedReviewers?.[0], analysts)?.name ||
+                  v1?.reviewerName ||
+                  'Analyst 1';
+                const a2Name =
+                  resolveReviewerIdentity(selectedAppForDetail.assignedReviewers?.[1], analysts)?.name ||
+                  v2?.reviewerName ||
+                  'Analyst 2';
+
+                const renderChoiceBadge = (val?: string) => {
+                  if (!val) {
+                    return <span className="text-[11px] text-slate-400 italic">Pending</span>;
+                  }
+                  const isPositive = val === 'Meets' || val === 'Sufficient';
+                  return (
+                    <span
+                      className={`inline-block px-2 py-0.5 rounded border text-[11px] font-bold ${
+                        isPositive
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-rose-50 text-rose-800 border-rose-200'
+                      }`}
+                    >
+                      {val}
+                    </span>
+                  );
+                };
+
+                return (
                 <div className="space-y-5">
                   {/* Executive Header Banner */}
-                  <div className="p-4 bg-linear-to-r from-emerald-900 via-slate-900 to-sky-950 text-white rounded-xl shadow-xs flex flex-wrap items-center justify-between gap-3">
+                  <div className="p-4 bg-linear-to-r from-slate-900 via-sky-950 to-indigo-950 text-white rounded-xl shadow-xs flex flex-wrap items-center justify-between gap-3">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold font-mono text-[11px] border border-emerald-400/30">
-                          Stage 1.5 Evaluation
+                        <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-200 font-bold font-mono text-[11px] border border-sky-400/30">
+                          MRANTI Prescreening
                         </span>
                         <h3 className="font-bold text-sm text-white">
-                          Dual-Reviewer Scoring & Section Comments
+                          Prescreening Vote &amp; Decision Outcomes (Sections A–F)
                         </h3>
                       </div>
                       <p className="text-[11px] text-slate-300 max-w-xl">
-                        Independent evaluation across 5 weighted dimensions. Every section features specific qualitative evaluator observations, score justifications, and evidence validation.
+                        Two assigned analysts evaluate Sections A–F independently and vote Shortlist or Do not shortlist with written justification.
                       </p>
                     </div>
 
                     <div className="flex items-center gap-3">
                       <div className="text-right">
-                        <span className="text-[10px] text-slate-300 block uppercase tracking-wider">Composite Score</span>
-                        <div className="flex items-baseline gap-1.5 justify-end">
-                          <span className="font-mono font-bold text-2xl text-emerald-300">
-                            {selectedAppForDetail.compositeScore ? `${selectedAppForDetail.compositeScore}%` : 'Pending'}
-                          </span>
-                          <span className="text-[10px] text-slate-300">/ 100%</span>
-                        </div>
+                        <span className="text-[10px] text-slate-300 block uppercase tracking-wider">Decision Outcome</span>
+                        <span className={`inline-block mt-0.5 text-xs font-bold px-2.5 py-1 rounded border ${summary.badgeClass}`}>
+                          {summary.shortLabel}
+                        </span>
                       </div>
+
+                      {onPingGoogleChat && (
+                        <button
+                          type="button"
+                          onClick={() => void triggerPingGoogleChat(selectedAppForDetail)}
+                          disabled={pingingAppId === selectedAppForDetail.id}
+                          className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 transition-all disabled:opacity-50"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          {pingingAppId === selectedAppForDetail.id ? 'Pinging...' : 'Ping Google Chat'}
+                        </button>
+                      )}
 
                       <button
                         type="button"
                         onClick={() => onOpenReviewModal(selectedAppForDetail)}
                         className="px-3.5 py-2 bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 transition-all"
                       >
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        Score / Edit Comments
+                        <ClipboardCheck className="w-3.5 h-3.5" />
+                        Prescreen / Edit Votes (A–F)
                       </button>
                     </div>
                   </div>
 
-                  {/* Sub-view toggle (Section Matrix vs Evaluator Cards) */}
+                  {/* Two-Analyst Decision Outcome Callout */}
+                  {summary.outcome === 'shortlisted' && (
+                    <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 flex items-start gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      <div className="text-xs space-y-0.5">
+                        <div className="font-bold">2 Shortlist votes — Shortlisted</div>
+                        <p className="text-[11px] text-emerald-800">
+                          Both analysts voted Shortlist. Application advances to team deliberation and due diligence.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {summary.outcome === 'group_discussion' && (
+                    <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 space-y-2">
+                      <div className="flex items-start gap-2.5">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <div className="text-xs">
+                          <div className="font-bold">1 Shortlist + 1 Do not shortlist — Discuss in Group (Split Vote Flagged)</div>
+                          <p className="text-[11px] text-amber-800">
+                            Advance to team deliberation. Both analyst reasons are included below for group review.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1">
+                        <div className="p-2.5 bg-white rounded-lg border border-amber-200 text-[11px]">
+                          <div className="font-bold text-slate-900">
+                            {a1Name} ({v1?.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}):
+                          </div>
+                          <p className="text-slate-700 italic mt-0.5">"{v1?.justification || 'No justification provided.'}"</p>
+                        </div>
+                        <div className="p-2.5 bg-white rounded-lg border border-amber-200 text-[11px]">
+                          <div className="font-bold text-slate-900">
+                            {a2Name} ({v2?.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}):
+                          </div>
+                          <p className="text-slate-700 italic mt-0.5">"{v2?.justification || 'No justification provided.'}"</p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {summary.outcome === 'rejected' && (
+                    <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-950 space-y-1.5">
+                      <div className="flex items-start gap-2.5">
+                        <XCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                        <div className="text-xs">
+                          <div className="font-bold">2 Do not shortlist votes — Rejected</div>
+                          <p className="text-[11px] text-rose-800">
+                            Both analysts voted Do not shortlist. Applicant email includes the one-line prescreening reason below:
+                          </p>
+                        </div>
+                      </div>
+                      {selectedAppForDetail.rejectionReason && (
+                        <div className="p-2.5 bg-white rounded-lg border border-rose-200 text-[11px] text-rose-900 font-medium">
+                          One-line Reason: "{selectedAppForDetail.rejectionReason}"
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Sub-view toggle */}
                   <div className="flex flex-wrap items-center justify-between border-b border-slate-200 pb-2 gap-2">
                     <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-xs font-medium">
                       <button
@@ -1382,7 +1858,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                         }`}
                       >
                         <FileSpreadsheet className="w-3.5 h-3.5 text-sky-600" />
-                        Section-by-Section Comments Matrix
+                        Sections A–F Side-by-Side
                       </button>
                       <button
                         type="button"
@@ -1394,321 +1870,164 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                         }`}
                       >
                         <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
-                        Full Evaluator Dossiers
+                        Full Analyst Vote Dossiers
                       </button>
                     </div>
 
-                    <div className="text-[11px] text-slate-500 flex items-center gap-3">
-                      <span>Baseline Pass Mark: <strong>{baselineThreshold}%</strong></span>
-                      <span>·</span>
-                      <span className="font-semibold text-emerald-700">
-                        {selectedAppForDetail.baselinePassed ? '✅ Baseline Requirement Met' : '⏳ Baseline Pending'}
-                      </span>
+                    <div className="text-[11px] text-slate-500">
+                      Rule: <strong>2 Shortlist = Shortlisted</strong> · <strong>1-1 = Discuss in Group</strong> · <strong>2 Do not shortlist = Rejected</strong>
                     </div>
                   </div>
 
-                  {/* VIEW MODE 1: SECTION-BY-SECTION COMPARISON WITH REVIEWER COMMENTS */}
+                  {/* VIEW MODE 1: SECTIONS A-F SIDE-BY-SIDE TABLE */}
                   {scoringViewMode === 'comparison' && (
-                    <div className="space-y-4">
-                      {CRITERIA_METADATA.map((crit, idx) => {
-                        const r1ScoreVal = selectedAppForDetail.reviewer1Score?.scores?.[crit.key];
-                        const r2ScoreVal = selectedAppForDetail.reviewer2Score?.scores?.[crit.key];
-                        const r1Comment = selectedAppForDetail.reviewer1Score?.criterionRemarks?.[crit.key];
-                        const r2Comment = selectedAppForDetail.reviewer2Score?.criterionRemarks?.[crit.key];
-
-                        return (
-                          <div
-                            key={crit.key}
-                            className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs hover:border-slate-300 transition-all"
-                          >
-                            {/* Section Header */}
-                            <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
-                                <div className="w-7 h-7 rounded-lg bg-sky-100 text-sky-800 flex items-center justify-center font-bold text-xs">
-                                  {idx + 1}
-                                </div>
-                                <div>
-                                  <span className="font-bold text-slate-900 text-xs block flex items-center gap-1.5">
-                                    <crit.icon className="w-3.5 h-3.5 text-sky-600" />
-                                    {crit.label}
+                    <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-2xs">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-slate-900 text-white">
+                          <tr>
+                            <th className="p-3 w-12 text-center">Sec</th>
+                            <th className="p-3">Prescreening Criterion (Sections A–F)</th>
+                            <th className="p-3 w-44 text-center">Analyst 1 ({a1Name})</th>
+                            <th className="p-3 w-44 text-center">Analyst 2 ({a2Name})</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {PRESCREENING_SECTIONS.map((sec) => (
+                            <tr key={sec.key} className="hover:bg-slate-50/70">
+                              <td className="p-3 text-center font-bold text-emerald-800">{sec.code}</td>
+                              <td className="p-3 text-slate-800 font-medium">{sec.label}</td>
+                              <td className="p-3 text-center">{renderChoiceBadge(v1?.checklist?.[sec.key])}</td>
+                              <td className="p-3 text-center">{renderChoiceBadge(v2?.checklist?.[sec.key])}</td>
+                            </tr>
+                          ))}
+                          <tr className="bg-slate-50 font-semibold border-t-2 border-slate-200">
+                            <td className="p-3 text-center text-slate-600">Vote</td>
+                            <td className="p-3 text-slate-900">Overall Vote &amp; Justification</td>
+                            <td className="p-3 text-center">
+                              {v1 ? (
+                                <div className="space-y-1">
+                                  <span
+                                    className={`inline-block px-2 py-0.5 rounded border text-[11px] font-bold ${
+                                      v1.overallVote === 'shortlist'
+                                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                        : 'bg-rose-100 text-rose-800 border-rose-300'
+                                    }`}
+                                  >
+                                    {v1.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}
                                   </span>
-                                  <span className="text-[10px] text-slate-500">{crit.description}</span>
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-2">
-                                <span className="text-[10px] font-bold text-slate-600 bg-white px-2 py-0.5 rounded border border-slate-200">
-                                  Weight: {crit.weight}
-                                </span>
-                              </div>
-                            </div>
-
-                            {/* Two Reviewers Comments & Scores Grid */}
-                            <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-100">
-                              {/* Reviewer 1 Column */}
-                              <div className="p-4 space-y-2 bg-sky-50/20">
-                                <div className="flex items-center justify-between">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="w-2 h-2 rounded-full bg-sky-500"></span>
-                                    <span className="font-bold text-xs text-slate-900">
-                                      Reviewer 1: {selectedAppForDetail.reviewer1Score?.reviewerName || 'Assigned Evaluator'}
-                                    </span>
-                                  </div>
-                                  {r1ScoreVal !== undefined ? (
-                                    <span className="font-mono text-xs font-bold text-sky-800 bg-sky-100 px-2 py-0.5 rounded border border-sky-300">
-                                      {r1ScoreVal} / 10
-                                    </span>
-                                  ) : (
-                                    <span className="text-[11px] text-slate-400 italic">Score pending</span>
-                                  )}
-                                </div>
-
-                                <div className="p-3 bg-white border border-sky-100 rounded-lg space-y-1 shadow-2xs">
-                                  <div className="text-[10px] font-bold text-sky-800 flex items-center gap-1 uppercase tracking-wider">
-                                    <MessageSquare className="w-3 h-3 text-sky-600" />
-                                    Reviewer 1 Section Comment:
-                                  </div>
-                                  <p className="text-xs text-slate-800 leading-relaxed italic">
-                                    {r1Comment ? (
-                                      `"${r1Comment}"`
-                                    ) : (
-                                      <span className="text-slate-400 not-italic">No comment recorded for this section.</span>
-                                    )}
+                                  <p className="text-[10px] text-slate-600 font-normal italic text-left">
+                                    "{v1.justification}"
                                   </p>
                                 </div>
-                              </div>
-
-                              {/* Reviewer 2 Column */}
-                              <div className="p-4 space-y-2 bg-indigo-50/20">
-                                <div className="flex items-center justify-between">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="w-2 h-2 rounded-full bg-indigo-500"></span>
-                                    <span className="font-bold text-xs text-slate-900">
-                                      Reviewer 2: {selectedAppForDetail.reviewer2Score?.reviewerName || 'Assigned Evaluator'}
-                                    </span>
-                                  </div>
-                                  {r2ScoreVal !== undefined ? (
-                                    <span className="font-mono text-xs font-bold text-indigo-800 bg-indigo-100 px-2 py-0.5 rounded border border-indigo-300">
-                                      {r2ScoreVal} / 10
-                                    </span>
-                                  ) : (
-                                    <span className="text-[11px] text-slate-400 italic">Score pending</span>
-                                  )}
-                                </div>
-
-                                <div className="p-3 bg-white border border-indigo-100 rounded-lg space-y-1 shadow-2xs">
-                                  <div className="text-[10px] font-bold text-indigo-800 flex items-center gap-1 uppercase tracking-wider">
-                                    <MessageSquare className="w-3 h-3 text-indigo-600" />
-                                    Reviewer 2 Section Comment:
-                                  </div>
-                                  <p className="text-xs text-slate-800 leading-relaxed italic">
-                                    {r2Comment ? (
-                                      `"${r2Comment}"`
-                                    ) : (
-                                      <span className="text-slate-400 not-italic">No comment recorded for this section.</span>
-                                    )}
+                              ) : (
+                                <span className="text-slate-400 italic font-normal">Vote pending</span>
+                              )}
+                            </td>
+                            <td className="p-3 text-center">
+                              {v2 ? (
+                                <div className="space-y-1">
+                                  <span
+                                    className={`inline-block px-2 py-0.5 rounded border text-[11px] font-bold ${
+                                      v2.overallVote === 'shortlist'
+                                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                        : 'bg-rose-100 text-rose-800 border-rose-300'
+                                    }`}
+                                  >
+                                    {v2.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}
+                                  </span>
+                                  <p className="text-[10px] text-slate-600 font-normal italic text-left">
+                                    "{v2.justification}"
                                   </p>
                                 </div>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
+                              ) : (
+                                <span className="text-slate-400 italic font-normal">Vote pending</span>
+                              )}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
                     </div>
                   )}
 
-                  {/* VIEW MODE 2: FULL EVALUATOR SCORECARDS */}
+                  {/* VIEW MODE 2: FULL ANALYST VOTE DOSSIERS */}
                   {scoringViewMode === 'cards' && (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Reviewer 1 Full Dossier */}
-                      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-2xs">
-                        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                          <div>
-                            <span className="font-bold text-slate-900 block text-sm">
-                              Reviewer 1 Evaluation
-                              {selectedAppForDetail.assignedReviewers?.[0] &&
-                                ` — ${
-                                  resolveReviewerIdentity(
-                                    selectedAppForDetail.assignedReviewers[0],
-                                    analysts
-                                  )?.name || selectedAppForDetail.assignedReviewers[0]
-                                }`}
-                            </span>
-                            <span className="text-[11px] text-slate-500">
-                              {selectedAppForDetail.reviewer1Score?.reviewerRole || 'Form 1 Analyst Evaluator'}
-                            </span>
-                          </div>
-                          {selectedAppForDetail.reviewer1Score && (
-                            <div className="text-right">
-                              <span className="font-mono font-bold text-base text-sky-800 bg-sky-50 px-2.5 py-0.5 rounded border border-sky-200">
-                                {selectedAppForDetail.reviewer1Score.totalWeightedScore}%
+                      {[
+                        { label: 'Analyst 1 Evaluation', vote: v1, fallbackName: a1Name },
+                        { label: 'Analyst 2 Evaluation', vote: v2, fallbackName: a2Name },
+                      ].map((slot, idx) => (
+                        <div key={idx} className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-2xs">
+                          <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                            <div>
+                              <span className="font-bold text-slate-900 block text-sm">
+                                {slot.label} — {slot.fallbackName}
                               </span>
+                              <span className="text-[11px] text-slate-500">
+                                {slot.vote?.reviewerRole || 'MRANTI Prescreening Analyst'}
+                              </span>
+                            </div>
+                            {slot.vote && (
+                              <span
+                                className={`font-bold text-xs px-2.5 py-1 rounded border ${
+                                  slot.vote.overallVote === 'shortlist'
+                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                    : 'bg-rose-50 text-rose-800 border-rose-200'
+                                }`}
+                              >
+                                {slot.vote.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}
+                              </span>
+                            )}
+                          </div>
+
+                          {slot.vote ? (
+                            <div className="space-y-3">
+                              <div className="text-[11px] text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-100 space-y-1">
+                                <div><strong>Analyst:</strong> {slot.vote.reviewerName}</div>
+                                <div><strong>Date Evaluated:</strong> {slot.vote.evaluatedAt}</div>
+                              </div>
+
+                              <div className="space-y-1.5">
+                                {PRESCREENING_SECTIONS.map((sec) => (
+                                  <div
+                                    key={sec.key}
+                                    className="p-2.5 bg-slate-50 rounded-lg border border-slate-200 flex items-center justify-between gap-2 text-xs"
+                                  >
+                                    <span className="text-slate-800">
+                                      <strong className="text-emerald-800 mr-1.5">{sec.code}</strong>
+                                      {sec.label}
+                                    </span>
+                                    {renderChoiceBadge(slot.vote?.checklist?.[sec.key])}
+                                  </div>
+                                ))}
+                              </div>
+
+                              <div className="pt-2 border-t border-slate-100">
+                                <span className="font-bold text-slate-800 block mb-1 text-xs">Written Justification:</span>
+                                <p className="p-2.5 bg-slate-50 rounded-lg border border-slate-200 italic text-slate-700 text-xs leading-relaxed">
+                                  "{slot.vote.justification}"
+                                </p>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="p-8 text-center text-slate-400 space-y-2">
+                              <Clock className="w-6 h-6 mx-auto text-slate-300" />
+                              <p className="italic text-xs">{slot.label} has not yet been submitted.</p>
+                              <button
+                                type="button"
+                                onClick={() => onOpenReviewModal(selectedAppForDetail)}
+                                className="px-3 py-1.5 text-xs font-semibold text-sky-700 bg-sky-50 border border-sky-200 rounded-md hover:bg-sky-100"
+                              >
+                                Record Analyst Vote (A–F)
+                              </button>
                             </div>
                           )}
                         </div>
-
-                        {selectedAppForDetail.reviewer1Score ? (
-                          <div className="space-y-3">
-                            <div className="text-[11px] text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-100 space-y-1">
-                              <div><strong>Evaluator:</strong> {selectedAppForDetail.reviewer1Score.reviewerName}</div>
-                              <div><strong>Date Evaluated:</strong> {selectedAppForDetail.reviewer1Score.evaluatedAt}</div>
-                              <div>
-                                <strong>Recommendation:</strong>{' '}
-                                <span className="font-semibold text-emerald-700 capitalize">
-                                  {selectedAppForDetail.reviewer1Score.recommendation.replace(/_/g, ' ')}
-                                </span>
-                              </div>
-                            </div>
-
-                            {/* Section-by-Section Scoring & Comments */}
-                            <div className="space-y-2.5">
-                              <span className="font-bold text-slate-800 block text-[11px] uppercase tracking-wider">
-                                Section Scores & Reviewer Comments:
-                              </span>
-
-                              {CRITERIA_METADATA.map((crit) => {
-                                const sc = selectedAppForDetail.reviewer1Score?.scores[crit.key];
-                                const cm = selectedAppForDetail.reviewer1Score?.criterionRemarks?.[crit.key];
-                                return (
-                                  <div key={crit.key} className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-1.5">
-                                    <div className="flex items-center justify-between text-xs">
-                                      <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                                        <crit.icon className="w-3.5 h-3.5 text-sky-600" />
-                                        {crit.label}
-                                      </span>
-                                      <span className="font-mono font-bold text-sky-800 bg-white px-2 py-0.5 rounded border border-sky-200 text-[11px]">
-                                        {sc} / 10 ({crit.weight})
-                                      </span>
-                                    </div>
-                                    <div className="p-2 bg-white rounded border border-slate-200 text-xs text-slate-700 italic">
-                                      <span className="text-[10px] font-bold text-slate-500 not-italic block mb-0.5">
-                                        Reviewer Comment:
-                                      </span>
-                                      "{cm || 'No specific comment provided.'}"
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-
-                            <div className="pt-2 border-t border-slate-100">
-                              <span className="font-bold text-slate-800 block mb-1 text-xs">Overall General Evaluation Remarks:</span>
-                              <p className="p-2.5 bg-slate-50 rounded-lg border border-slate-200 italic text-slate-700 text-xs leading-relaxed">
-                                "{selectedAppForDetail.reviewer1Score.generalRemarks}"
-                              </p>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="p-8 text-center text-slate-400 space-y-2">
-                            <Clock className="w-6 h-6 mx-auto text-slate-300" />
-                            <p className="italic text-xs">Reviewer 1 evaluation has not yet been submitted.</p>
-                            <button
-                              type="button"
-                              onClick={() => onOpenReviewModal(selectedAppForDetail)}
-                              className="px-3 py-1.5 text-xs font-semibold text-sky-700 bg-sky-50 border border-sky-200 rounded-md hover:bg-sky-100"
-                            >
-                              Perform Reviewer 1 Evaluation
-                            </button>
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Reviewer 2 Full Dossier */}
-                      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-2xs">
-                        <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                          <div>
-                            <span className="font-bold text-slate-900 block text-sm">
-                              Reviewer 2 Evaluation
-                              {selectedAppForDetail.assignedReviewers?.[1] &&
-                                ` — ${
-                                  resolveReviewerIdentity(
-                                    selectedAppForDetail.assignedReviewers[1],
-                                    analysts
-                                  )?.name || selectedAppForDetail.assignedReviewers[1]
-                                }`}
-                            </span>
-                            <span className="text-[11px] text-slate-500">
-                              {selectedAppForDetail.reviewer2Score?.reviewerRole || 'Form 1 Analyst Evaluator'}
-                            </span>
-                          </div>
-                          {selectedAppForDetail.reviewer2Score && (
-                            <div className="text-right">
-                              <span className="font-mono font-bold text-base text-sky-800 bg-sky-50 px-2.5 py-0.5 rounded border border-sky-200">
-                                {selectedAppForDetail.reviewer2Score.totalWeightedScore}%
-                              </span>
-                            </div>
-                          )}
-                        </div>
-
-                        {selectedAppForDetail.reviewer2Score ? (
-                          <div className="space-y-3">
-                            <div className="text-[11px] text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-100 space-y-1">
-                              <div><strong>Evaluator:</strong> {selectedAppForDetail.reviewer2Score.reviewerName}</div>
-                              <div><strong>Date Evaluated:</strong> {selectedAppForDetail.reviewer2Score.evaluatedAt}</div>
-                              <div>
-                                <strong>Recommendation:</strong>{' '}
-                                <span className="font-semibold text-emerald-700 capitalize">
-                                  {selectedAppForDetail.reviewer2Score.recommendation.replace(/_/g, ' ')}
-                                </span>
-                              </div>
-                            </div>
-
-                            {/* Section-by-Section Scoring & Comments */}
-                            <div className="space-y-2.5">
-                              <span className="font-bold text-slate-800 block text-[11px] uppercase tracking-wider">
-                                Section Scores & Reviewer Comments:
-                              </span>
-
-                              {CRITERIA_METADATA.map((crit) => {
-                                const sc = selectedAppForDetail.reviewer2Score?.scores[crit.key];
-                                const cm = selectedAppForDetail.reviewer2Score?.criterionRemarks?.[crit.key];
-                                return (
-                                  <div key={crit.key} className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-1.5">
-                                    <div className="flex items-center justify-between text-xs">
-                                      <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                                        <crit.icon className="w-3.5 h-3.5 text-indigo-600" />
-                                        {crit.label}
-                                      </span>
-                                      <span className="font-mono font-bold text-indigo-800 bg-white px-2 py-0.5 rounded border border-indigo-200 text-[11px]">
-                                        {sc} / 10 ({crit.weight})
-                                      </span>
-                                    </div>
-                                    <div className="p-2 bg-white rounded border border-slate-200 text-xs text-slate-700 italic">
-                                      <span className="text-[10px] font-bold text-slate-500 not-italic block mb-0.5">
-                                        Reviewer Comment:
-                                      </span>
-                                      "{cm || 'No specific comment provided.'}"
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-
-                            <div className="pt-2 border-t border-slate-100">
-                              <span className="font-bold text-slate-800 block mb-1 text-xs">Overall General Evaluation Remarks:</span>
-                              <p className="p-2.5 bg-slate-50 rounded-lg border border-slate-200 italic text-slate-700 text-xs leading-relaxed">
-                                "{selectedAppForDetail.reviewer2Score.generalRemarks}"
-                              </p>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="p-8 text-center text-slate-400 space-y-2">
-                            <Clock className="w-6 h-6 mx-auto text-slate-300" />
-                            <p className="italic text-xs">Reviewer 2 evaluation has not yet been submitted.</p>
-                            <button
-                              type="button"
-                              onClick={() => onOpenReviewModal(selectedAppForDetail)}
-                              className="px-3 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-md hover:bg-indigo-100"
-                            >
-                              Perform Reviewer 2 Evaluation
-                            </button>
-                          </div>
-                        )}
-                      </div>
+                      ))}
                     </div>
                   )}
                 </div>
-              )}
+                );
+              })()}
 
               {/* TAB 4: DETAILED FORM 2 (ANALYST DUE DILIGENCE) */}
               {dossierTab === 'form2' && (
@@ -2086,7 +2405,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                 }}
                 className="px-4 py-2 font-semibold text-white bg-sky-700 hover:bg-sky-800 rounded-lg shadow-sm"
               >
-                Open Reviewer Scoring Rubric
+                Open Prescreening Form (A–F)
               </button>
 
               <button

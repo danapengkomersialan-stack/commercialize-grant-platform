@@ -66,11 +66,11 @@ CREATE TABLE IF NOT EXISTS applications (
     revenue_model TEXT,
     export_potential BOOLEAN DEFAULT FALSE,
     
-    -- Reviewer & Due Diligence Assignments
+    -- Analysts & Prescreening Outcome (Sections A–F)
     assigned_reviewer_1_id VARCHAR(50),
     assigned_reviewer_2_id VARCHAR(50),
-    composite_score NUMERIC(5, 2), -- 0.00% to 100.00%
-    baseline_passed BOOLEAN DEFAULT FALSE,
+    prescreening_outcome VARCHAR(50) DEFAULT 'pending', -- 'pending' | 'shortlisted' | 'group_discussion' | 'rejected'
+    rejection_reason TEXT,
     assigned_analyst_id VARCHAR(50),
     assigned_analyst_name VARCHAR(255),
     analyst_notes TEXT,
@@ -93,29 +93,16 @@ CREATE TABLE IF NOT EXISTS applications (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
--- 3. Reviewer Scoring Assessments Table
+-- 3. Analyst Prescreening Votes Table (Sections A–F)
 CREATE TABLE IF NOT EXISTS reviews (
     id SERIAL PRIMARY KEY,
     application_id VARCHAR(50) NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
     reviewer_id VARCHAR(50) NOT NULL,
     reviewer_name VARCHAR(255) NOT NULL,
     reviewer_role VARCHAR(150) NOT NULL,
-    
-    -- 5-Point Weighted Rubric Criteria (1 to 10 each)
-    score_market_potential INTEGER CHECK (score_market_potential BETWEEN 1 AND 10) NOT NULL, -- Weight 25%
-    score_tech_feasibility INTEGER CHECK (score_tech_feasibility BETWEEN 1 AND 10) NOT NULL, -- Weight 25%
-    score_team_capability INTEGER CHECK (score_team_capability BETWEEN 1 AND 10) NOT NULL,   -- Weight 20%
-    score_financial_soundness INTEGER CHECK (score_financial_soundness BETWEEN 1 AND 10) NOT NULL, -- Weight 15%
-    score_ecosystem_impact INTEGER CHECK (score_ecosystem_impact BETWEEN 1 AND 10) NOT NULL,       -- Weight 15%
-    
-    total_weighted_score NUMERIC(5, 2) NOT NULL, -- 0.00 to 100.00%
-    recommendation VARCHAR(50) NOT NULL, -- 'recommend_shortlist' | 'needs_revision' | 'reject'
-    remarks_market_potential TEXT,
-    remarks_tech_feasibility TEXT,
-    remarks_team_capability TEXT,
-    remarks_financial_soundness TEXT,
-    remarks_ecosystem_impact TEXT,
-    general_remarks TEXT,
+    prescreening_checklist JSONB DEFAULT '{}'::jsonb NOT NULL,
+    overall_vote VARCHAR(50) NOT NULL, -- 'shortlist' | 'do_not_shortlist'
+    justification TEXT NOT NULL,
     evaluated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
     
     CONSTRAINT unique_reviewer_per_application UNIQUE (application_id, reviewer_id)
@@ -134,13 +121,6 @@ CREATE TABLE IF NOT EXISTS email_notifications (
     template_type VARCHAR(100) NOT NULL,
     sent_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL,
     status VARCHAR(50) DEFAULT 'delivered' NOT NULL
-);
-
--- 5. Global Grant Platform Settings Table
-CREATE TABLE IF NOT EXISTS grant_settings (
-    key VARCHAR(50) PRIMARY KEY, -- 'global'
-    baseline_threshold NUMERIC(5, 2) DEFAULT 75.0 NOT NULL,
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 -- 6. Application Documents & Jotform Attachments Table
@@ -175,21 +155,14 @@ CREATE INDEX IF NOT EXISTS idx_notifications_application_id ON email_notificatio
 CREATE INDEX IF NOT EXISTS idx_docs_application_id ON application_documents(application_id);
 CREATE INDEX IF NOT EXISTS idx_analysts_email ON analysts(email);
 
--- Insert Default Global Baseline Settings
-INSERT INTO grant_settings (key, baseline_threshold) 
-VALUES ('global', 75.0) 
-ON CONFLICT (key) DO NOTHING;
-
 -- ==============================================================================
 -- 7. Row Level Security (RLS) for Supabase Compliance
--- Enables RLS and grants full access to eliminate Supabase security warnings
 -- ==============================================================================
 
 ALTER TABLE companies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE applications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE reviews ENABLE ROW LEVEL SECURITY;
 ALTER TABLE email_notifications ENABLE ROW LEVEL SECURITY;
-ALTER TABLE grant_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE application_documents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE analysts ENABLE ROW LEVEL SECURITY;
 
@@ -210,10 +183,6 @@ BEGIN
 
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'email_notifications' AND policyname = 'Allow all access to email_notifications') THEN
         CREATE POLICY "Allow all access to email_notifications" ON email_notifications FOR ALL USING (true) WITH CHECK (true);
-    END IF;
-
-    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'grant_settings' AND policyname = 'Allow all access to grant_settings') THEN
-        CREATE POLICY "Allow all access to grant_settings" ON grant_settings FOR ALL USING (true) WITH CHECK (true);
     END IF;
 
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE tablename = 'application_documents' AND policyname = 'Allow all access to application_documents') THEN
@@ -248,18 +217,29 @@ ALTER TABLE applications ADD COLUMN IF NOT EXISTS documents JSONB DEFAULT '[]'::
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS committee_decision JSONB DEFAULT NULL;
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS assigned_reviewer_1_id VARCHAR(50);
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS assigned_reviewer_2_id VARCHAR(50);
-ALTER TABLE applications ADD COLUMN IF NOT EXISTS composite_score NUMERIC(5, 2);
-ALTER TABLE applications ADD COLUMN IF NOT EXISTS baseline_passed BOOLEAN DEFAULT FALSE;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS prescreening_outcome VARCHAR(50) DEFAULT 'pending';
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS assigned_analyst_id VARCHAR(50);
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS assigned_analyst_name VARCHAR(255);
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS analyst_notes TEXT;
 
-ALTER TABLE reviews ADD COLUMN IF NOT EXISTS remarks_market_potential TEXT;
-ALTER TABLE reviews ADD COLUMN IF NOT EXISTS remarks_tech_feasibility TEXT;
-ALTER TABLE reviews ADD COLUMN IF NOT EXISTS remarks_team_capability TEXT;
-ALTER TABLE reviews ADD COLUMN IF NOT EXISTS remarks_financial_soundness TEXT;
-ALTER TABLE reviews ADD COLUMN IF NOT EXISTS remarks_ecosystem_impact TEXT;
-ALTER TABLE reviews ADD COLUMN IF NOT EXISTS general_remarks TEXT;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS prescreening_checklist JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS overall_vote VARCHAR(50);
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS justification TEXT;
+
+-- Relax legacy NOT NULL constraints on point-scoring columns if upgrading an older database
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'reviews' AND column_name = 'score_market_potential') THEN
+        ALTER TABLE reviews ALTER COLUMN score_market_potential DROP NOT NULL;
+        ALTER TABLE reviews ALTER COLUMN score_tech_feasibility DROP NOT NULL;
+        ALTER TABLE reviews ALTER COLUMN score_team_capability DROP NOT NULL;
+        ALTER TABLE reviews ALTER COLUMN score_financial_soundness DROP NOT NULL;
+        ALTER TABLE reviews ALTER COLUMN score_ecosystem_impact DROP NOT NULL;
+        ALTER TABLE reviews ALTER COLUMN total_weighted_score DROP NOT NULL;
+        ALTER TABLE reviews ALTER COLUMN recommendation DROP NOT NULL;
+    END IF;
+END $$;
 
 ALTER TABLE analysts ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE NOT NULL;
 

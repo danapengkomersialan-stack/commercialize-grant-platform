@@ -21,8 +21,8 @@ A zero-budget, high-trust Commercialization Grant Management System built with T
 
 ## Key Capabilities
 1. Dual-Intake Submission Pipeline (Built-in Applicant Portal + Jotform Webhook Sync)
-2. Dual-Reviewer Scoring Engine (Weighted 5-dimension rubric, 2 independent reviewers, 75% baseline shortlisting gate)
-3. Analyst Due Diligence Pipeline & Committee Pitch
+2. Two-Analyst Prescreening Vote Engine (Sections A–F checklist + Shortlist / Do not shortlist outcomes)
+3. Analyst Due Diligence Pipeline & Team Deliberation
 4. Automated Email Notification Hub (Applicants, Reviewers, Analysts)
 5. Interactive Treemap Analytics Dashboard (Distribution across Industry Sectors, States, and Funding Quantum)
 6. Full Documentation & Team Collaboration Suite (.md files for GitHub and Google Gemini)
@@ -67,22 +67,25 @@ Server runs at http://localhost:3000.
   },
   {
     id: 'architecture',
-    title: 'Technical Architecture & Scoring Math',
+    title: 'Technical Architecture & Prescreening Rules',
     filename: 'DOCS/ARCHITECTURE.md',
-    description: 'Entity models, dual-reviewer scoring math, baseline gating, and security design.',
+    description: 'Entity models, Sections A–F prescreening checklist, and two-analyst decision outcomes.',
     content: `# Technical Architecture & System Specification
 
-## Dual-Reviewer Scoring Rubric Formula
-Each grant has 2 independent evaluators (Technical & Commercial).
-Total score = (Market * 0.25 + Tech * 0.25 + Team * 0.20 + Finance * 0.20 + Impact * 0.10) * 10
+## MRANTI Prescreening Vote & Decision Outcomes
+Two randomly assigned active analysts review Sections A–F independently and submit:
+- A: Eligible applicant category and organisation or team identified (Meets / No)
+- B: Declared Malaysian ownership meets programme requirements (Meets / No)
+- C: Stated TRL and demonstration indicate TRL 7 or above (Meets / No)
+- D: Stated CRL and customer validation indicate CRL 3 or above (Meets / No)
+- E: Proposed activities and costs are clear and within RM1 million (Sufficient / Insufficient)
+- F: Technology, funding need and commercialisation outcome are clear (Sufficient / Insufficient)
+- Overall Vote: Shortlist / Do not shortlist + Written Justification
 
-Composite Score = (Reviewer 1 Score + Reviewer 2 Score) / 2
-
-Baseline Gate:
-If Composite >= Baseline Threshold (Default: 75.0%):
-- Status advances automatically to Shortlisted
-- Lead Analyst is assigned for financial due diligence
-- Automatic emails dispatched to applicant and analyst`,
+Two-Analyst Decision Outcomes:
+1. 2 Shortlist votes -> Shortlisted (advance to team deliberation & due diligence)
+2. 1 Shortlist + 1 Do not shortlist -> Discuss in Group (flag split vote & include both reasons)
+3. 2 Do not shortlist votes -> Rejected (email applicant with one-line prescreening reason)`,
   },
   {
     id: 'webhooks',
@@ -121,8 +124,8 @@ git push -u origin main
 
 ## Step 2: Modifying Code with Google Gemini Pro
 Teammates can use Google AI Studio or VS Code with Gemini:
-- Prompt Gemini to add new rubric dimensions
-- Prompt Gemini to generate custom reporting views
+- Prompt Gemini to extend prescreening Sections A–F rules
+- Prompt Gemini to generate custom deliberation reports
 - Prompt Gemini to inspect and test Jotform webhook payloads`,
   },
   {
@@ -190,24 +193,20 @@ CREATE TABLE IF NOT EXISTS applications (
     product_name VARCHAR(255) NOT NULL,
     trl_level INTEGER CHECK (trl_level BETWEEN 6 AND 9) NOT NULL,
     funding_requested NUMERIC(15, 2) NOT NULL,
-    composite_score NUMERIC(5, 2),
-    baseline_passed BOOLEAN DEFAULT FALSE,
+    prescreening_outcome VARCHAR(50) DEFAULT 'pending',
+    rejection_reason TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
--- 3. Reviews Table
+-- 3. Reviews Table (Prescreening A–F Votes)
 CREATE TABLE IF NOT EXISTS reviews (
     id SERIAL PRIMARY KEY,
     application_id VARCHAR(50) NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
     reviewer_id VARCHAR(50) NOT NULL,
     reviewer_name VARCHAR(255) NOT NULL,
-    score_market_potential INTEGER NOT NULL,
-    score_tech_feasibility INTEGER NOT NULL,
-    score_team_capability INTEGER NOT NULL,
-    score_financial_soundness INTEGER NOT NULL,
-    score_ecosystem_impact INTEGER NOT NULL,
-    total_weighted_score NUMERIC(5, 2) NOT NULL,
-    recommendation VARCHAR(50) NOT NULL,
+    prescreening_checklist JSONB DEFAULT '{}'::jsonb NOT NULL,
+    overall_vote VARCHAR(50) NOT NULL,
+    justification TEXT NOT NULL,
     evaluated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
@@ -224,8 +223,7 @@ CREATE POLICY "Allow public read-write" ON reviews FOR ALL USING (true) WITH CHE
     title: 'TypeScript Drizzle Schema',
     filename: 'src/db/schema.ts',
     description: 'Type-safe Drizzle ORM PostgreSQL definitions with table relationships.',
-    content: `import { pgTable, text, serial, integer, timestamp, boolean, doublePrecision } from 'drizzle-orm/pg-core';
-import { relations } from 'drizzle-orm';
+    content: `import { pgTable, text, serial, integer, timestamp, boolean, doublePrecision, jsonb } from 'drizzle-orm/pg-core';
 
 export const companies = pgTable('companies', {
   id: serial('id').primaryKey(),
@@ -241,7 +239,8 @@ export const applications = pgTable('applications', {
   productName: text('product_name').notNull(),
   trlLevel: integer('trl_level').notNull(),
   fundingRequested: doublePrecision('funding_requested').notNull(),
-  compositeScore: doublePrecision('composite_score'),
+  prescreeningOutcome: text('prescreening_outcome').default('pending'),
+  rejectionReason: text('rejection_reason'),
   status: text('status').notNull(),
 });
 
@@ -249,25 +248,25 @@ export const reviews = pgTable('reviews', {
   id: serial('id').primaryKey(),
   applicationId: text('application_id').notNull().references(() => applications.id),
   reviewerId: text('reviewer_id').notNull(),
-  totalWeightedScore: doublePrecision('total_weighted_score').notNull(),
-  recommendation: text('recommendation').notNull(),
+  prescreeningChecklist: jsonb('prescreening_checklist').notNull(),
+  overallVote: text('overall_vote').notNull(),
+  justification: text('justification').notNull(),
 });`,
   },
   {
     id: 'postgres-seed',
     title: 'PostgreSQL Sample Seed Data (SQL)',
     filename: 'db/seed.sql',
-    description: 'Populate Supabase with 5 realistic Malaysian companies, reviewer rubrics, and shortlisting scores.',
+    description: 'Populate Supabase with 5 realistic Malaysian companies and Sections A–F analyst prescreening votes.',
     content: `-- Run this in Supabase SQL Editor after running db/schema.sql
 -- Inserts 5 realistic Malaysian tech companies and grant applications:
--- 1. Aerodyne Robotics Sdn Bhd (Cyberjaya, LiDAR Drone Inspection, Score: 88%)
--- 2. AgroBio Precision Systems (Johor, BioEnzyme Soil Enhancer, Score: 77.5%)
+-- 1. Aerodyne Robotics Sdn Bhd (Cyberjaya, LiDAR Drone Inspection, Shortlisted 2/2)
+-- 2. AgroBio Precision Systems (Johor, BioEnzyme Soil Enhancer, Prescreening 1/2)
 -- 3. NanoShield Nanomaterials Sdn Bhd (Penang, Graphene Thermal Barrier)
 -- 4. VoltaCell Energy Solutions (Sarawak, HydroFlow Kinetic Turbine)
--- 5. CardioSense BioMed Diagnostics (KL, AI-ECG 12-Lead Patch, Score: 91%)
+-- 5. CardioSense BioMed Diagnostics (KL, AI-ECG 12-Lead Patch, Shortlisted 2/2)
 
--- Includes 2 distinct MRANTI analyst reviewers (Muhammad Hafiz Hamzah & Nur Alya Batrisya Ismail)
--- and automated composite scoring matching the 75% baseline threshold.`,
+-- Uses MRANTI active analysts and Sections A–F prescreening votes (Shortlist / Do not shortlist).`,
   },
 ];
 

@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { GrantApplication, IndustrySector } from '../../types/grant';
+import { evaluatePrescreeningOutcome } from '../../services/prescreeningOutcome';
 import { Layers, MapPin, Building2, TrendingUp, Info } from 'lucide-react';
 
 interface TreemapProps {
@@ -194,7 +195,7 @@ export const TreemapChart: React.FC<TreemapProps> = ({
           <div className="text-xl font-bold font-mono tabular-nums text-slate-900">
             {filteredApps.filter((a) => a.status === 'shortlisted' || a.status === 'analyst_due_diligence' || a.status === 'awarded').length}
           </div>
-          <div className="text-xs text-slate-500 mt-1">Surpassed baseline review</div>
+          <div className="text-xs text-slate-500 mt-1">Passed two-analyst prescreening</div>
         </div>
 
         <div className="bg-white p-4 border border-slate-200 rounded-lg">
@@ -253,7 +254,7 @@ export const TreemapChart: React.FC<TreemapProps> = ({
           <div>
             <h3 className="text-base font-semibold text-slate-900">Application Distribution Treemap</h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Click any tile to inspect company profile, TRL readiness, reviewer scorecard, and due diligence status.
+              Click any tile to inspect company profile, TRL readiness, prescreening votes (A–F), and due diligence status.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -314,11 +315,32 @@ export const TreemapChart: React.FC<TreemapProps> = ({
                               <span className="text-[11px] font-bold text-slate-900 truncate">
                                 {tile.label}
                               </span>
-                              {tile.app.compositeScore && (
-                                <span className="text-[10px] font-mono tabular-nums font-semibold px-1 py-0.2 rounded bg-white/80 border border-slate-200 text-slate-700">
-                                  {tile.app.compositeScore}%
-                                </span>
-                              )}
+                              {(() => {
+                                const evalRes = evaluatePrescreeningOutcome(tile.app.reviewer1Vote, tile.app.reviewer2Vote);
+                                const outcome = tile.app.prescreeningOutcome || evalRes.outcome;
+                                if (outcome === 'shortlisted') {
+                                  return (
+                                    <span className="text-[9px] font-semibold px-1 py-0.2 rounded bg-emerald-100/90 border border-emerald-300 text-emerald-800 shrink-0">
+                                      Shortlisted
+                                    </span>
+                                  );
+                                }
+                                if (outcome === 'group_discussion') {
+                                  return (
+                                    <span className="text-[9px] font-semibold px-1 py-0.2 rounded bg-amber-100/90 border border-amber-300 text-amber-800 shrink-0">
+                                      Split 1-1
+                                    </span>
+                                  );
+                                }
+                                if (outcome === 'rejected') {
+                                  return (
+                                    <span className="text-[9px] font-semibold px-1 py-0.2 rounded bg-rose-100/90 border border-rose-300 text-rose-800 shrink-0">
+                                      Rejected
+                                    </span>
+                                  );
+                                }
+                                return null;
+                              })()}
                             </div>
                             <div className="text-[10px] text-slate-600 truncate mt-0.5">
                               {tile.subLabel}
@@ -378,10 +400,20 @@ export const TreemapChart: React.FC<TreemapProps> = ({
                 </div>
               </div>
               <div className="mt-2 text-[10px] text-slate-500">
-                Status: <span className="capitalize font-semibold text-slate-700">{hoveredTile.app.status.replace('_', ' ')}</span>
-                {hoveredTile.app.compositeScore && (
-                  <span> · Composite Score: <strong>{hoveredTile.app.compositeScore}%</strong></span>
-                )}
+                Status: <span className="capitalize font-semibold text-slate-700">{hoveredTile.app.status.replace(/_/g, ' ')}</span>
+                {(() => {
+                  const res = evaluatePrescreeningOutcome(hoveredTile.app.reviewer1Vote, hoveredTile.app.reviewer2Vote);
+                  const outcome = hoveredTile.app.prescreeningOutcome || res.outcome;
+                  const label =
+                    outcome === 'shortlisted'
+                      ? 'Shortlisted (2/2)'
+                      : outcome === 'group_discussion'
+                      ? 'Group Discussion (1-1)'
+                      : outcome === 'rejected'
+                      ? 'Rejected (2/2)'
+                      : `${[hoveredTile.app.reviewer1Vote, hoveredTile.app.reviewer2Vote].filter(Boolean).length}/2 Voted`;
+                  return <span> · Prescreening: <strong>{label}</strong></span>;
+                })()}
               </div>
             </div>
           )}

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { handleJotformWebhookNodeRequest } from './server/jotformWebhookHandler.ts';
 import { handleApplicationsAdminRequest } from './server/applicationsAdminHandler.ts';
+import { handleNotifyChatRequest } from './server/notifyChatHandler.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -33,6 +34,10 @@ async function startServer() {
 
   app.post('/api/applications/clear', async (req, res) => {
     await handleApplicationsAdminRequest(req, res);
+  });
+
+  app.all('/api/notify-chat', async (req, res) => {
+    await handleNotifyChatRequest(req, res);
   });
 
   if (!isProduction) {

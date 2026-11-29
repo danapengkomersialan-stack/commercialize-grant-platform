@@ -25,8 +25,8 @@ Funding Requested: RM {{funding_requested}}
 
 Next Steps:
 1. Secretariat Completeness Screening (1-3 working days)
-2. Independent Dual-Reviewer Technical & Market Scoring
-3. Shortlist Baseline Assessment (Baseline: 75.0%)
+2. Independent Two-Analyst Prescreening Vote (Sections A–F)
+3. Team Deliberation & Shortlist Confirmation
 
 You may track your review milestones at any time in the Applicant Service Portal using your Reference ID.
 
@@ -36,60 +36,97 @@ Dana Pengkomersialan Division`,
   },
   {
     id: 'REVIEWER_ASSIGNMENT',
-    label: 'Reviewer: Dossier Assignment',
+    label: 'Analyst: Prescreening Assignment (Sections A–F)',
     role: 'reviewer',
-    subject: '[Action Required] Commercialization Evaluation Assignment: {{company_name}} ({{application_id}})',
-    body: `Dear Evaluator,
+    subject: '[Action Required] Prescreening Vote Assignment (A–F): {{company_name}} ({{application_id}})',
+    body: `Dear Assigned Analyst,
 
-You have been designated as an independent accredited reviewer for Commercialize Grant application {{application_id}} ({{company_name}}).
+You have been randomly assigned as an independent prescreening analyst for Commercialize Grant application {{application_id}} ({{company_name}}).
 
 Innovation Title: {{product_name}}
 Sector / Industry: {{sector}}
 Technology & Commercial Readiness: TRL {{trl}} / CRL {{crl}}
 
-Please access your Reviewer Scoring Portal to evaluate the proposal against the 5 weighted rubric dimensions:
-- Commercial Potential & Market Demand (25%)
-- Technical Feasibility & TRL Validation (25%)
-- Team Execution & Governance (20%)
-- Financial Soundness & Fund Utilization (20%)
-- Socio-Economic & Ecosystem Impact (10%)
+Please complete Sections A–F in the Analyst Voting Template:
+- A: Eligible applicant category and organisation or team identified (Meets / No)
+- B: Declared Malaysian ownership meets programme requirements (Meets / No)
+- C: Stated TRL and demonstration indicate TRL 7 or above (Meets / No)
+- D: Stated CRL and customer validation indicate CRL 3 or above (Meets / No)
+- E: Proposed activities and costs are clear and within RM1 million (Sufficient / Insufficient)
+- F: Technology, funding need and commercialisation outcome are clear (Sufficient / Insufficient)
 
-Evaluation Window: 10 business days.
+Vote Shortlist if A–D meet requirements and E–F are sufficient, and provide your written justification.
 
 Commercialization Review Board`,
   },
   {
     id: 'APPLICANT_SHORTLISTED',
-    label: 'Applicant: Shortlisted Notification',
+    label: 'Applicant: Shortlisted Notification (2/2 Votes)',
     role: 'applicant',
     subject: 'Commercialize Grant Application Shortlisted: {{company_name}} [{{application_id}}]',
     body: `Dear {{applicant_name}},
 
-We are pleased to inform you that your application for "{{product_name}}" has achieved an evaluation score of {{score}}% from our independent reviewers, successfully passing our shortlist baseline.
+We are pleased to inform you that your application for "{{product_name}}" has received unanimous Shortlist votes (2/2 Analysts) during prescreening (Sections A–F) and has been shortlisted for team deliberation and due diligence.
 
-Your dossier has been assigned to Lead Grant Analyst for commercial and financial due diligence. Our team will contact you shortly to schedule an on-site audit.
+Prescreening Outcome: {{prescreening_outcome}}
 
-Congratulations on advancing to this critical milestone.
+Your dossier has been assigned to a Lead Grant Analyst for commercial and financial due diligence. Our team will contact you shortly regarding interview scheduling and Stage 2 submissions.
+
+Congratulations on advancing to this milestone.
 
 Sincerely,
 Commercialization Grant Secretariat`,
   },
   {
     id: 'SHORTLIST_ANALYST_ALERT',
-    label: 'Analyst: Shortlisted File Assigned',
+    label: 'Analyst: Shortlisted Dossier Assigned (2/2 Votes)',
     role: 'analyst',
-    subject: 'New Shortlisted Dossier Assigned for Due Diligence: {{company_name}} (Score: {{score}}%)',
+    subject: 'Shortlisted Dossier Ready for Due Diligence: {{company_name}} ({{application_id}})',
     body: `Dear Lead Analyst,
 
-Application {{application_id}} ({{company_name}}) has met the shortlisting baseline with an evaluation score of {{score}}%.
+Application {{application_id}} ({{company_name}}) has received 2 Shortlist votes in prescreening (Sections A–F) and is now Shortlisted.
 
 Please conduct:
-1. SSM and CTOS / credit verification
-2. Review of audited accounts and matching fund liquidity
-3. On-site technical verification and management interview
-4. Prepare evaluation memorandum for the Commercialization Grant Approval Committee.
+1. SSM and shareholding ownership verification
+2. Review of Form 2 commercial traction and funding breakdown (<= RM1 million)
+3. Technical TRL 7+ and CRL 3+ validation
+4. Prepare deliberation notes for team interview and full application invitation.
 
 Grant Operations Desk`,
+  },
+  {
+    id: 'CLARIFICATION_REQUIRED',
+    label: 'Team Deliberation: Split Vote (1 Shortlist + 1 Do Not Shortlist)',
+    role: 'analyst',
+    subject: '[Group Discussion Required] Split Prescreening Vote: {{company_name}} [{{application_id}}]',
+    body: `Dear Deliberation Team,
+
+Application {{application_id}} ({{company_name}} — {{product_name}}) received a split prescreening vote (1 Shortlist + 1 Do not shortlist).
+
+Per MRANTI prescreening governance, this application is escalated for Group Discussion to review both analysts' Section A–F evaluations and written justifications before determining whether to invite to interview.
+
+Please review both analyst justifications in the CRM Prescreening Votes tab prior to deliberation.
+
+Commercialization Grant Secretariat`,
+  },
+  {
+    id: 'APPLICATION_REJECTED',
+    label: 'Applicant: Prescreening Rejection Notice (2 Do Not Shortlist)',
+    role: 'applicant',
+    subject: 'Commercialize Grant Prescreening Outcome: {{company_name}} [{{application_id}}]',
+    body: `Dear {{applicant_name}},
+
+Thank you for submitting your application for "{{product_name}}" ({{application_id}}) to the Dana Pengkomersialan programme.
+
+Following independent prescreening across Sections A–F by two assigned analysts (2 Do not shortlist votes), we regret to inform you that your application will not advance to the shortlist stage at this time.
+
+Reason for prescreening decision:
+{{rejection_reason}}
+
+We appreciate your interest in the Commercialize Grant programme and encourage you to address the feedback above for future cycles.
+
+Sincerely,
+Commercialization Grant Secretariat`,
   },
   {
     id: 'REQUEST_STAGE2_DUE_DILIGENCE',
@@ -159,6 +196,18 @@ export const EmailCenter: React.FC<EmailCenterProps> = ({
 
   const interpolate = (text: string) => {
     if (!targetApp) return text;
+    const outcomeLabel =
+      targetApp.prescreeningOutcome === 'shortlisted'
+        ? 'Shortlisted (2/2 Analysts Agreed)'
+        : targetApp.prescreeningOutcome === 'group_discussion'
+        ? 'Group Discussion (1-1 Split Vote)'
+        : targetApp.prescreeningOutcome === 'rejected'
+        ? 'Rejected (2/2 Do Not Shortlist)'
+        : 'Pending Two-Analyst Prescreening';
+    const rejectionLine =
+      targetApp.rejectionReason ||
+      targetApp.reviewer1Vote?.justification ||
+      'Application did not meet minimum prescreening requirements across Sections A–F.';
     return text
       .replace(/{{company_name}}/g, targetApp.company.name)
       .replace(/{{application_id}}/g, targetApp.id)
@@ -168,7 +217,9 @@ export const EmailCenter: React.FC<EmailCenterProps> = ({
       .replace(/{{sector}}/g, targetApp.company.industry || targetApp.company.sector)
       .replace(/{{trl}}/g, String(targetApp.technology.trlLevel))
       .replace(/{{crl}}/g, String(targetApp.technology.crlValidation?.crlLevel ?? '-'))
-      .replace(/{{score}}/g, targetApp.compositeScore ? String(targetApp.compositeScore) : '82.5');
+      .replace(/{{email}}/g, targetApp.applicant.email)
+      .replace(/{{prescreening_outcome}}/g, outcomeLabel)
+      .replace(/{{rejection_reason}}/g, rejectionLine);
   };
 
   const handleTemplateSelect = (tmplId: string) => {

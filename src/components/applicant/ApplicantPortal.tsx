@@ -1728,27 +1728,49 @@ export const ApplicantPortal: React.FC<ApplicantPortalProps> = ({
                 <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">
                   Pipeline Progression Tracker
                 </h4>
-                <div className="grid grid-cols-4 gap-2 text-center text-xs">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
                   {[
                     { key: 'submitted', title: '1. Submitted', desc: 'Form 1 Received' },
-                    { key: 'scoring_review', title: '2. Dual Scoring', desc: '2 Reviewers Evaluating' },
-                    { key: 'shortlisted', title: '3. Shortlisted', desc: 'Analyst Due Diligence' },
+                    { key: 'prescreening_review', title: '2. Prescreening', desc: '2 Analysts Reviewing A–F' },
+                    {
+                      key: 'shortlisted',
+                      title:
+                        trackedApp.status === 'group_deliberation'
+                          ? '3. Group Discussion'
+                          : trackedApp.status === 'rejected'
+                          ? '3. Decision Issued'
+                          : '3. Shortlisted',
+                      desc:
+                        trackedApp.status === 'group_deliberation'
+                          ? 'Team Deliberation'
+                          : trackedApp.status === 'rejected'
+                          ? 'Not Shortlisted'
+                          : 'Analyst Due Diligence',
+                    },
                     { key: 'awarded', title: '4. Awarded', desc: 'Grant Disbursed' },
                   ].map((step, idx) => {
                     const isPassed =
                       step.key === 'submitted' ||
-                      (step.key === 'scoring_review' && trackedApp.status !== 'submitted') ||
+                      (step.key === 'prescreening_review' &&
+                        trackedApp.status !== 'submitted' &&
+                        trackedApp.status !== 'screening') ||
                       (step.key === 'shortlisted' &&
-                        (trackedApp.status === 'shortlisted' ||
+                        (trackedApp.status === 'group_deliberation' ||
+                          trackedApp.status === 'shortlisted' ||
                           trackedApp.status === 'analyst_due_diligence' ||
                           trackedApp.status === 'awarded')) ||
                       (step.key === 'awarded' && trackedApp.status === 'awarded');
+
+                    const isRejectedStep =
+                      step.key === 'shortlisted' && trackedApp.status === 'rejected';
 
                     return (
                       <div
                         key={idx}
                         className={`p-3 rounded-lg border text-left ${
-                          isPassed
+                          isRejectedStep
+                            ? 'bg-rose-50/70 border-rose-200 text-rose-950'
+                            : isPassed
                             ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
                             : 'bg-slate-50 border-slate-200 text-slate-400'
                         }`}
@@ -1776,12 +1798,22 @@ export const ApplicantPortal: React.FC<ApplicantPortalProps> = ({
                     {trackedApp.status.replace(/_/g, ' ')}
                   </span>
                 </div>
-                {trackedApp.compositeScore && (
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Dual-Reviewer Composite Score:</span>
-                    <span className="font-mono font-bold text-sky-700">
-                      {trackedApp.compositeScore}%
-                    </span>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Two-Analyst Prescreening (A–F):</span>
+                  <span className="font-semibold text-sky-800">
+                    {trackedApp.prescreeningOutcome === 'shortlisted'
+                      ? 'Shortlisted (2/2 Votes)'
+                      : trackedApp.prescreeningOutcome === 'group_discussion'
+                      ? 'Group Discussion (Split Vote)'
+                      : trackedApp.prescreeningOutcome === 'rejected'
+                      ? 'Not Shortlisted (2/2 Do Not Shortlist)'
+                      : `${[trackedApp.reviewer1Vote, trackedApp.reviewer2Vote].filter(Boolean).length}/2 Analysts Voted`}
+                  </span>
+                </div>
+                {trackedApp.rejectionReason && (
+                  <div className="pt-2 border-t border-rose-200 text-rose-800">
+                    <span className="font-bold block">Prescreening Decision Reason:</span>
+                    <p className="mt-0.5">{trackedApp.rejectionReason}</p>
                   </div>
                 )}
                 {trackedApp.assignedAnalystName && (
@@ -1882,7 +1914,7 @@ export const ApplicantPortal: React.FC<ApplicantPortalProps> = ({
                     </div>
                   ) : (
                     <p className="text-[11px] text-slate-500 italic">
-                      Stage 2 information will be requested by the assigned grant analyst after scoring review.
+                      Stage 2 information will be requested by the assigned grant analyst after prescreening shortlisting.
                     </p>
                   )}
                 </div>

@@ -101,19 +101,29 @@ ALTER TABLE applications ADD COLUMN IF NOT EXISTS documents JSONB DEFAULT '[]'::
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS committee_decision JSONB DEFAULT NULL;
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS assigned_reviewer_1_id VARCHAR(50);
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS assigned_reviewer_2_id VARCHAR(50);
-ALTER TABLE applications ADD COLUMN IF NOT EXISTS composite_score NUMERIC(5, 2);
-ALTER TABLE applications ADD COLUMN IF NOT EXISTS baseline_passed BOOLEAN DEFAULT FALSE;
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS prescreening_outcome VARCHAR(50) DEFAULT 'pending';
+ALTER TABLE applications ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS assigned_analyst_id VARCHAR(50);
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS assigned_analyst_name VARCHAR(255);
 ALTER TABLE applications ADD COLUMN IF NOT EXISTS analyst_notes TEXT;
 
--- 3. Reviews Table Upgrades (Reviewer comments for each of the 5 criteria sections)
-ALTER TABLE reviews ADD COLUMN IF NOT EXISTS remarks_market_potential TEXT;
-ALTER TABLE reviews ADD COLUMN IF NOT EXISTS remarks_tech_feasibility TEXT;
-ALTER TABLE reviews ADD COLUMN IF NOT EXISTS remarks_team_capability TEXT;
-ALTER TABLE reviews ADD COLUMN IF NOT EXISTS remarks_financial_soundness TEXT;
-ALTER TABLE reviews ADD COLUMN IF NOT EXISTS remarks_ecosystem_impact TEXT;
-ALTER TABLE reviews ADD COLUMN IF NOT EXISTS general_remarks TEXT;
+-- 3. Reviews Table Upgrades (MRANTI Prescreening Sections A-F & Overall Vote)
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS prescreening_checklist JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS overall_vote VARCHAR(50);
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS justification TEXT;
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'reviews' AND column_name = 'score_market_potential') THEN
+        ALTER TABLE reviews ALTER COLUMN score_market_potential DROP NOT NULL;
+        ALTER TABLE reviews ALTER COLUMN score_tech_feasibility DROP NOT NULL;
+        ALTER TABLE reviews ALTER COLUMN score_team_capability DROP NOT NULL;
+        ALTER TABLE reviews ALTER COLUMN score_financial_soundness DROP NOT NULL;
+        ALTER TABLE reviews ALTER COLUMN score_ecosystem_impact DROP NOT NULL;
+        ALTER TABLE reviews ALTER COLUMN total_weighted_score DROP NOT NULL;
+        ALTER TABLE reviews ALTER COLUMN recommendation DROP NOT NULL;
+    END IF;
+END $$;
 
 -- 4. Application Documents Table (Jotform upload attachments)
 CREATE TABLE IF NOT EXISTS application_documents (
@@ -318,10 +328,10 @@ ON CONFLICT (email) DO NOTHING;`;
 
                 <div className="p-3 border border-slate-200 rounded-lg bg-slate-50 space-y-1">
                   <span className="font-bold text-slate-900 block flex items-center gap-1">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Section-by-Section Comments
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Prescreening Votes (A–F)
                   </span>
                   <p className="text-[11px] text-slate-600">
-                    <code>reviews</code> table has 5 distinct comment columns (<code>remarks_market_potential</code>, <code>remarks_tech_feasibility</code>, etc.) for each evaluator section.
+                    <code>reviews</code> and <code>applications.form_data</code> store each analyst&apos;s Sections A–F checklist, Overall Vote (<code>Shortlist</code> / <code>Do not shortlist</code>), and written justification.
                   </p>
                 </div>
 
@@ -339,7 +349,7 @@ ON CONFLICT (email) DO NOTHING;`;
               <div className="border border-slate-200 rounded-xl overflow-hidden">
                 <div className="bg-slate-50 px-4 py-2.5 border-b border-slate-200 font-bold text-slate-800 text-xs flex justify-between items-center">
                   <span>Production PostgreSQL Table Catalog</span>
-                  <span className="text-[11px] font-normal text-slate-500">7 Relational Tables + Supabase RLS</span>
+                  <span className="text-[11px] font-normal text-slate-500">6 Relational Tables + Supabase RLS</span>
                 </div>
                 <div className="divide-y divide-slate-100 text-xs">
                   <div className="p-3 flex items-center justify-between">
@@ -352,16 +362,16 @@ ON CONFLICT (email) DO NOTHING;`;
                   <div className="p-3 flex items-center justify-between">
                     <div>
                       <strong className="text-slate-900 font-mono">applications</strong>
-                      <span className="text-slate-500 block text-[11px]">Ref ID (CRG-2026-XXXX), Applicant Info, TRL, Capex, form_data JSONB, supplementary_submissions JSONB</span>
+                      <span className="text-slate-500 block text-[11px]">Ref ID, Applicant Info, TRL/CRL, Prescreening Outcome, form_data JSONB, supplementary_submissions JSONB</span>
                     </div>
                     <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">38 columns</span>
                   </div>
                   <div className="p-3 flex items-center justify-between">
                     <div>
                       <strong className="text-slate-900 font-mono">reviews</strong>
-                      <span className="text-slate-500 block text-[11px]">5 Criteria Scores (1-10), 5 Section Remarks, Weighted Score %, Recommendation</span>
+                      <span className="text-slate-500 block text-[11px]">Prescreening Checklist (A–F JSONB), Overall Vote, Written Justification</span>
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">18 columns</span>
+                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">9 columns</span>
                   </div>
                   <div className="p-3 flex items-center justify-between">
                     <div>
@@ -380,16 +390,9 @@ ON CONFLICT (email) DO NOTHING;`;
                   <div className="p-3 flex items-center justify-between">
                     <div>
                       <strong className="text-slate-900 font-mono">email_notifications</strong>
-                      <span className="text-slate-500 block text-[11px]">Dispatched email audits for confirmations, reviewer invites, shortlists</span>
+                      <span className="text-slate-500 block text-[11px]">Dispatched email audits for confirmations, prescreening outcomes, shortlists</span>
                     </div>
                     <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">11 columns</span>
-                  </div>
-                  <div className="p-3 flex items-center justify-between">
-                    <div>
-                      <strong className="text-slate-900 font-mono">grant_settings</strong>
-                      <span className="text-slate-500 block text-[11px]">Global baseline threshold (default: 75.0%)</span>
-                    </div>
-                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">3 columns</span>
                   </div>
                 </div>
               </div>

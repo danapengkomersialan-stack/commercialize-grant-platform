@@ -1,9 +1,10 @@
-import React, { useState, useEffect, Suspense, lazy } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { GrantStore } from './services/grantStore';
 import { GrantApplication, EmailNotification, GrantStatus, AnalystProfile } from './types/grant';
 import { GrantCRM } from './components/crm/GrantCRM';
 import { DualReviewerModal } from './components/review/DualReviewerModal';
 import { isSupabaseConfigured } from './services/supabase';
+import { resolveReviewerIdentity } from './services/reviewerAssignment';
 
 const AnalystDirectory = lazy(() =>
   import('./components/crm/AnalystDirectory').then((m) => ({ default: m.AnalystDirectory }))
@@ -51,7 +52,6 @@ export default function App() {
   const [applications, setApplications] = useState<GrantApplication[]>([]);
   const [analysts, setAnalysts] = useState<AnalystProfile[]>([]);
   const [notifications, setNotifications] = useState<EmailNotification[]>([]);
-  const [baselineThreshold, setBaselineThreshold] = useState<number>(75.0);
 
   // Active modal for review
   const [reviewingApp, setReviewingApp] = useState<GrantApplication | null>(null);
@@ -59,6 +59,11 @@ export default function App() {
   const [preselectedEmailApp, setPreselectedEmailApp] = useState<GrantApplication | null>(null);
   const [showDbModal, setShowDbModal] = useState<boolean>(false);
   const [isSyncingDb, setIsSyncingDb] = useState<boolean>(false);
+  const deepLinkAppIdRef = useRef<string | null>(
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('app')?.trim() || null
+      : null
+  );
   const [lang, setLang] = useState<AppLanguage>(() => {
     const saved = typeof window !== 'undefined' ? localStorage.getItem('grant_ui_lang') : null;
     return saved === 'ms' ? 'ms' : 'en';
@@ -80,7 +85,6 @@ export default function App() {
     setApplications(GrantStore.getApplications());
     setAnalysts(GrantStore.getAnalysts());
     setNotifications(GrantStore.getNotifications());
-    setBaselineThreshold(GrantStore.getBaselineThreshold());
   };
 
   const handleSyncFromSupabase = async (showFeedback = false) => {
@@ -92,7 +96,6 @@ export default function App() {
       ]);
       setApplications(appRes.applications);
       setNotifications(appRes.notifications);
-      setBaselineThreshold(appRes.baselineThreshold);
       setAnalysts(analystRes.analysts);
 
       if (showFeedback) {
@@ -142,7 +145,6 @@ export default function App() {
         if (appRes.syncedFromDb) {
           setApplications(appRes.applications);
           setNotifications(appRes.notifications);
-          setBaselineThreshold(appRes.baselineThreshold);
         }
         if (analystRes.syncedFromDb) {
           setAnalysts(analystRes.analysts);
@@ -155,10 +157,98 @@ export default function App() {
     return () => window.clearInterval(interval);
   }, []);
 
+  // Auto-open application review modal when arriving via Google Chat ?app=<ID> deep link
+  useEffect(() => {
+    const targetId = deepLinkAppIdRef.current;
+    if (!targetId || applications.length === 0) return;
+
+    const matched = applications.find(
+      (a) => a.id.toLowerCase() === targetId.toLowerCase()
+    );
+    if (!matched) return;
+
+    deepLinkAppIdRef.current = null;
+    setActiveTab('applications');
+    setReviewingApp(matched);
+    showToast(`Opened assigned application ${matched.id} for Prescreening A–F.`);
+
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('app');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
+  }, [applications]);
+
+  const buildChatReviewerPayload = (
+    app: GrantApplication,
+    analystList: AnalystProfile[]
+  ) => {
+    const r1Id = app.assignedReviewers?.[0];
+    const r2Id = app.assignedReviewers?.[1];
+    const r1Info = resolveReviewerIdentity(r1Id, analystList);
+    const r2Info = resolveReviewerIdentity(r2Id, analystList);
+
+    return {
+      reviewer1: r1Info || app.reviewer1Vote
+        ? {
+            id: r1Id,
+            name: r1Info?.name || app.reviewer1Vote?.reviewerName || r1Id || 'Analyst 1',
+            email: r1Info?.email,
+            voted: Boolean(app.reviewer1Vote),
+            overallVote: app.reviewer1Vote?.overallVote,
+            justification: app.reviewer1Vote?.justification,
+          }
+        : undefined,
+      reviewer2: r2Info || app.reviewer2Vote
+        ? {
+            id: r2Id,
+            name: r2Info?.name || app.reviewer2Vote?.reviewerName || r2Id || 'Analyst 2',
+            email: r2Info?.email,
+            voted: Boolean(app.reviewer2Vote),
+            overallVote: app.reviewer2Vote?.overallVote,
+            justification: app.reviewer2Vote?.justification,
+          }
+        : undefined,
+    };
+  };
+
+  const postGoogleChatEvent = async (payload: Record<string, any>) => {
+    try {
+      const response = await fetch('/api/notify-chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...payload,
+          appUrl: typeof window !== 'undefined' ? window.location.origin : undefined,
+        }),
+      });
+      return (await response.json().catch(() => ({ ok: response.ok }))) as {
+        ok?: boolean;
+        skipped?: boolean;
+        error?: string;
+      };
+    } catch {
+      return { ok: false, error: 'Unable to reach notification endpoint.' };
+    }
+  };
+
   const handleCreateApplication = (appData: any) => {
     const created = GrantStore.createApplication(appData);
     reloadData();
     showToast(`Application ${created.id} submitted successfully! Confirmation email dispatched.`);
+    const currentAnalysts = GrantStore.getAnalysts();
+    if (created.assignedReviewers?.length) {
+      void postGoogleChatEvent({
+        event: 'new_assignment',
+        applicationId: created.id,
+        companyName: created.company.name,
+        productName: created.technology.productName,
+        fundingRequested: created.market.fundingRequested,
+        trlLevel: created.technology.trlLevel,
+        crlLevel: created.technology.crlValidation?.crlLevel,
+        ...buildChatReviewerPayload(created, currentAnalysts),
+      });
+    }
     return created;
   };
 
@@ -169,23 +259,79 @@ export default function App() {
     }
     GrantStore.assignReviewers(appId, r1Id, r2Id);
     reloadData();
-    showToast(`Reviewers assigned for ${appId}. Review invitations dispatched via email.`);
+    const updatedApp = GrantStore.getApplications().find((a) => a.id === appId);
+    const currentAnalysts = GrantStore.getAnalysts();
+    if (updatedApp) {
+      void postGoogleChatEvent({
+        event: 'new_assignment',
+        reassigned: true,
+        applicationId: updatedApp.id,
+        companyName: updatedApp.company.name,
+        productName: updatedApp.technology.productName,
+        fundingRequested: updatedApp.market.fundingRequested,
+        trlLevel: updatedApp.technology.trlLevel,
+        crlLevel: updatedApp.technology.crlValidation?.crlLevel,
+        ...buildChatReviewerPayload(updatedApp, currentAnalysts),
+      });
+    }
+    showToast(`Reviewers assigned for ${appId}. Notification sent to Google Chat & Email Log.`);
     setReviewingApp(null);
   };
 
-  const handleSubmitReviewScore = (
+  const handleSubmitPrescreeningVote = (
     appId: string,
     reviewerId: string,
-    scoreData: any
+    voteData: any
   ) => {
-    const updated = GrantStore.submitReviewScore(appId, reviewerId, scoreData);
+    const updated = GrantStore.submitPrescreeningVote(appId, reviewerId, voteData);
     reloadData();
-    if (updated?.baselinePassed && updated?.status === 'shortlisted') {
-      showToast(`Review saved! Composite score (${updated.compositeScore}%) hit baseline. Promoted to Shortlisted!`);
+    const currentAnalysts = GrantStore.getAnalysts();
+    if (updated) {
+      void postGoogleChatEvent({
+        event: 'prescreening_outcome',
+        applicationId: updated.id,
+        companyName: updated.company.name,
+        productName: updated.technology.productName,
+        fundingRequested: updated.market.fundingRequested,
+        trlLevel: updated.technology.trlLevel,
+        crlLevel: updated.technology.crlValidation?.crlLevel,
+        outcome: updated.prescreeningOutcome || 'pending',
+        rejectionReason: updated.rejectionReason,
+        ...buildChatReviewerPayload(updated, currentAnalysts),
+      });
+    }
+    if (updated?.prescreeningOutcome === 'shortlisted') {
+      showToast(`2 Shortlist votes recorded! ${appId} has been Shortlisted.`);
+    } else if (updated?.prescreeningOutcome === 'group_discussion') {
+      showToast(`Split vote (1-1) recorded for ${appId}. Flagged for Group Discussion.`);
+    } else if (updated?.prescreeningOutcome === 'rejected') {
+      showToast(`2 Do not shortlist votes recorded. ${appId} marked Rejected & applicant emailed.`);
     } else {
-      showToast(`Reviewer evaluation recorded successfully for ${appId}.`);
+      showToast(`Prescreening vote recorded for ${appId}. Waiting for second analyst.`);
     }
     setReviewingApp(null);
+  };
+
+  const handlePingGoogleChat = async (app: GrantApplication) => {
+    const currentAnalysts = GrantStore.getAnalysts();
+    const res = await postGoogleChatEvent({
+      event: 'reminder',
+      applicationId: app.id,
+      companyName: app.company.name,
+      productName: app.technology.productName,
+      fundingRequested: app.market.fundingRequested,
+      trlLevel: app.technology.trlLevel,
+      crlLevel: app.technology.crlValidation?.crlLevel,
+      ...buildChatReviewerPayload(app, currentAnalysts),
+    });
+
+    if (res.ok && !res.skipped) {
+      showToast(`Google Chat reminder posted to Space for ${app.id}!`);
+    } else if (res.skipped) {
+      showToast('GOOGLE_CHAT_WEBHOOK_URL is not configured on the server yet.');
+    } else {
+      showToast(`Google Chat alert failed: ${res.error || 'Unknown error'}`);
+    }
   };
 
   const handleAssignAnalyst = (appId: string, analystId: string) => {
@@ -257,12 +403,6 @@ export default function App() {
     showToast(`Application status updated to ${status.replace(/_/g, ' ')}.`);
   };
 
-  const handleUpdateBaseline = (val: number) => {
-    GrantStore.setBaselineThreshold(val);
-    setBaselineThreshold(val);
-    showToast(`Shortlist baseline threshold updated to ${val}%.`);
-  };
-
   const handleProcessJotform = (payload: any) => {
     const created = GrantStore.parseJotformWebhookPayload(payload);
     reloadData();
@@ -288,7 +428,6 @@ export default function App() {
     const data = {
       applications: GrantStore.getApplications(),
       notifications: GrantStore.getNotifications(),
-      baselineThreshold: GrantStore.getBaselineThreshold(),
       exportedAt: new Date().toISOString(),
     };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -504,11 +643,10 @@ export default function App() {
             <GrantCRM
               applications={applications}
               analysts={analysts}
-              baselineThreshold={baselineThreshold}
-              onUpdateBaseline={handleUpdateBaseline}
               onOpenReviewModal={(app) => setReviewingApp(app)}
               onAssignAnalyst={handleAssignAnalyst}
               onUpdateStatus={handleUpdateStatus}
+              onPingGoogleChat={handlePingGoogleChat}
               onOpenEmailCenterWithRecipient={(app) => {
                 setPreselectedEmailApp(app);
                 setActiveTab('email');
@@ -573,14 +711,13 @@ export default function App() {
         </Suspense>
       </main>
 
-      {/* Dual Reviewer Scoring Modal */}
+      {/* Two-Analyst Prescreening Modal */}
       {reviewingApp && (
         <DualReviewerModal
           application={reviewingApp}
           analysts={analysts}
-          baselineThreshold={baselineThreshold}
           onClose={() => setReviewingApp(null)}
-          onSubmitReview={handleSubmitReviewScore}
+          onSubmitReview={handleSubmitPrescreeningVote}
           onAssignReviewers={handleAssignReviewers}
         />
       )}
@@ -607,7 +744,7 @@ export default function App() {
             Commercialize Grant Platform &copy; 2026. Built for national commercialization grant governance and innovation acceleration.
           </div>
           <div className="flex items-center gap-4">
-            <span>Baseline Threshold: <strong>{baselineThreshold}%</strong></span>
+            <span>Review Workflow: <strong>2-Analyst Prescreening (A–F)</strong></span>
             <span>·</span>
             <span>Active Pipeline: <strong>{applications.length} Grants</strong></span>
             <span>·</span>
