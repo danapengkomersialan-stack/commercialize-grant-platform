@@ -114,7 +114,7 @@ function getPrescreeningSummary(app: GrantApplication) {
     return {
       outcome,
       voteCount,
-      shortLabel: 'Rejected (2/2)',
+      shortLabel: 'Rejected at Prescreening (2/2)',
       badgeClass: 'text-rose-800 bg-rose-50 border-rose-200',
     };
   }
@@ -150,7 +150,13 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
     return localStorage.getItem('grant_selected_analyst_id') || 'all';
   });
   const [queueFilter, setQueueFilter] = useState<
-    'all' | 'needs_my_vote' | 'waiting_co_analyst' | 'pending_prescreening' | 'group_discussion' | 'shortlisted'
+    | 'all'
+    | 'needs_my_vote'
+    | 'waiting_co_analyst'
+    | 'pending_prescreening'
+    | 'group_discussion'
+    | 'shortlisted'
+    | 'rejected_prescreening'
   >('all');
   const [pingingAppId, setPingingAppId] = useState<string | null>(null);
   const [selectedAppForDetail, setSelectedAppForDetail] = useState<GrantApplication | null>(null);
@@ -269,6 +275,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
     let pendingPrescreening = 0;
     let groupDiscussion = 0;
     let shortlisted = 0;
+    let rejectedPrescreening = 0;
     let needsMyVote = 0;
     let waitingCoAnalyst = 0;
 
@@ -277,6 +284,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
       if (summary.outcome === 'pending') pendingPrescreening++;
       if (summary.outcome === 'group_discussion' || app.status === 'group_deliberation') groupDiscussion++;
       if (summary.outcome === 'shortlisted' || app.status === 'shortlisted') shortlisted++;
+      if (summary.outcome === 'rejected') rejectedPrescreening++;
       if (selectedAnalystId !== 'all') {
         if (doesAnalystNeedVote(app, selectedAnalystId)) needsMyVote++;
         if (isWaitingOnCoAnalyst(app, selectedAnalystId)) waitingCoAnalyst++;
@@ -288,6 +296,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
       pendingPrescreening,
       groupDiscussion,
       shortlisted,
+      rejectedPrescreening,
       needsMyVote,
       waitingCoAnalyst,
     };
@@ -313,6 +322,9 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
       }
       if (queueFilter === 'shortlisted') {
         return summary.outcome === 'shortlisted' || app.status === 'shortlisted';
+      }
+      if (queueFilter === 'rejected_prescreening') {
+        return summary.outcome === 'rejected';
       }
       return true;
     });
@@ -501,6 +513,19 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                 Shortlisted ({queueCounts.shortlisted})
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setQueueFilter('rejected_prescreening')}
+              className={`px-2.5 py-1 rounded-md font-semibold border transition-all flex items-center gap-1.5 ${
+                queueFilter === 'rejected_prescreening'
+                  ? 'bg-rose-700 text-white border-rose-700'
+                  : 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'
+              }`}
+            >
+              <XCircle className="w-3 h-3" />
+              Rejected at Prescreening ({queueCounts.rejectedPrescreening})
+            </button>
           </div>
 
           {(selectedAnalystId !== 'all' || queueFilter !== 'all') && (
@@ -775,8 +800,12 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                         </div>
                       </div>
                     </td>
-                    <td className="p-3 capitalize text-slate-700 font-medium">
-                      {app.status.replace(/_/g, ' ')}
+                    <td className="p-3 capitalize font-medium">
+                      {app.status === 'rejected' && summary.outcome === 'rejected' ? (
+                        <span className="text-rose-700 font-semibold">Rejected at Prescreening</span>
+                      ) : (
+                        <span className="text-slate-700">{app.status.replace(/_/g, ' ')}</span>
+                      )}
                     </td>
                     <td className="p-3 text-right">
                       <div className="flex items-center justify-end gap-1.5">
