@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { handleJotformWebhookNodeRequest } from './server/jotformWebhookHandler.ts';
 import { handleApplicationsAdminRequest } from './server/applicationsAdminHandler.ts';
 import { handleNotifyChatRequest } from './server/notifyChatHandler.ts';
+import { handleCoordinatorAuthRequest } from './server/coordinatorAuthHandler.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,6 +39,10 @@ async function startServer() {
 
   app.all('/api/notify-chat', async (req, res) => {
     await handleNotifyChatRequest(req, res);
+  });
+
+  app.all('/api/coordinator-auth', async (req, res) => {
+    await handleCoordinatorAuthRequest(req, res);
   });
 
   if (!isProduction) {

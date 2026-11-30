@@ -5,6 +5,7 @@ import { GrantCRM } from './components/crm/GrantCRM';
 import { DualReviewerModal } from './components/review/DualReviewerModal';
 import { isSupabaseConfigured } from './services/supabase';
 import { resolveReviewerIdentity } from './services/reviewerAssignment';
+import { resolveReviewTokenSlot } from './services/reviewTokens';
 
 const AnalystDirectory = lazy(() =>
   import('./components/crm/AnalystDirectory').then((m) => ({ default: m.AnalystDirectory }))
@@ -41,6 +42,8 @@ import {
   HelpCircle,
   Database,
   Languages,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import { AppLanguage, UI_COPY } from './constants/i18n';
 
@@ -55,6 +58,11 @@ export default function App() {
 
   // Active modal for review
   const [reviewingApp, setReviewingApp] = useState<GrantApplication | null>(null);
+  const [lockedReviewerSlot, setLockedReviewerSlot] = useState<'r1' | 'r2' | null>(null);
+  const [isCoordinatorUnlocked, setIsCoordinatorUnlocked] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return sessionStorage.getItem('grant_coordinator_unlocked') === '1';
+  });
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [preselectedEmailApp, setPreselectedEmailApp] = useState<GrantApplication | null>(null);
   const [showDbModal, setShowDbModal] = useState<boolean>(false);
@@ -62,6 +70,11 @@ export default function App() {
   const deepLinkAppIdRef = useRef<string | null>(
     typeof window !== 'undefined'
       ? new URLSearchParams(window.location.search).get('app')?.trim() || null
+      : null
+  );
+  const deepLinkTokenRef = useRef<string | null>(
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('token')?.trim() || null
       : null
   );
   const [lang, setLang] = useState<AppLanguage>(() => {
@@ -157,7 +170,7 @@ export default function App() {
     return () => window.clearInterval(interval);
   }, []);
 
-  // Auto-open application review modal when arriving via Google Chat ?app=<ID> deep link
+  // Auto-open application review modal when arriving via Google Chat ?app=<ID>&token=<TOKEN> deep link
   useEffect(() => {
     const targetId = deepLinkAppIdRef.current;
     if (!targetId || applications.length === 0) return;
@@ -167,21 +180,66 @@ export default function App() {
     );
     if (!matched) return;
 
+    const matchedSlot = resolveReviewTokenSlot(matched.reviewTokens, deepLinkTokenRef.current);
     deepLinkAppIdRef.current = null;
+    deepLinkTokenRef.current = null;
     setActiveTab('applications');
+    setLockedReviewerSlot(matchedSlot);
     setReviewingApp(matched);
-    showToast(`Opened assigned application ${matched.id} for Prescreening A–F.`);
+    showToast(
+      matchedSlot
+        ? `Opened ${matched.id} in Blind Review Mode (${matchedSlot === 'r1' ? 'Analyst 1' : 'Analyst 2'}).`
+        : `Opened assigned application ${matched.id} for Prescreening A–F.`
+    );
 
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       url.searchParams.delete('app');
+      url.searchParams.delete('token');
       window.history.replaceState({}, '', url.pathname + url.search + url.hash);
     }
   }, [applications]);
 
+  const handleUnlockCoordinator = async (
+    passcode: string
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const clean = passcode.trim();
+    if (!clean) {
+      return { ok: false, error: 'Please enter the coordinator passcode.' };
+    }
+    try {
+      const resp = await fetch('/api/coordinator-auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: clean }),
+      });
+      const data = await resp.json().catch(() => ({ ok: false }));
+      if (resp.ok && data?.ok) {
+        setIsCoordinatorUnlocked(true);
+        if (typeof window !== 'undefined') {
+          sessionStorage.setItem('grant_coordinator_unlocked', '1');
+        }
+        showToast('Coordinator mode unlocked. You can now reassign analysts & copy review links.');
+        return { ok: true };
+      }
+      return { ok: false, error: data?.error || 'Incorrect coordinator passcode.' };
+    } catch {
+      return { ok: false, error: 'Unable to verify passcode on server.' };
+    }
+  };
+
+  const handleLockCoordinator = () => {
+    setIsCoordinatorUnlocked(false);
+    if (typeof window !== 'undefined') {
+      sessionStorage.removeItem('grant_coordinator_unlocked');
+    }
+    showToast('Coordinator mode locked.');
+  };
+
   const buildChatReviewerPayload = (
     app: GrantApplication,
-    analystList: AnalystProfile[]
+    analystList: AnalystProfile[],
+    includePrivateTokens = true
   ) => {
     const r1Id = app.assignedReviewers?.[0];
     const r2Id = app.assignedReviewers?.[1];
@@ -197,6 +255,8 @@ export default function App() {
             voted: Boolean(app.reviewer1Vote),
             overallVote: app.reviewer1Vote?.overallVote,
             justification: app.reviewer1Vote?.justification,
+            webhookUrl: r1Info?.googleChatWebhookUrl,
+            reviewToken: includePrivateTokens ? app.reviewTokens?.r1 : undefined,
           }
         : undefined,
       reviewer2: r2Info || app.reviewer2Vote
@@ -207,6 +267,8 @@ export default function App() {
             voted: Boolean(app.reviewer2Vote),
             overallVote: app.reviewer2Vote?.overallVote,
             justification: app.reviewer2Vote?.justification,
+            webhookUrl: r2Info?.googleChatWebhookUrl,
+            reviewToken: includePrivateTokens ? app.reviewTokens?.r2 : undefined,
           }
         : undefined,
     };
@@ -226,6 +288,8 @@ export default function App() {
         ok?: boolean;
         skipped?: boolean;
         error?: string;
+        mode?: 'private_analysts' | 'shared_space' | 'mixed';
+        deliveredTargets?: string[];
       };
     } catch {
       return { ok: false, error: 'Unable to reach notification endpoint.' };
@@ -287,6 +351,18 @@ export default function App() {
     reloadData();
     const currentAnalysts = GrantStore.getAnalysts();
     if (updated) {
+      const bothDone = Boolean(updated.reviewer1Vote && updated.reviewer2Vote);
+      const chatPayload = buildChatReviewerPayload(updated, currentAnalysts, !bothDone);
+      if (!bothDone) {
+        if (chatPayload.reviewer1) {
+          delete chatPayload.reviewer1.overallVote;
+          delete chatPayload.reviewer1.justification;
+        }
+        if (chatPayload.reviewer2) {
+          delete chatPayload.reviewer2.overallVote;
+          delete chatPayload.reviewer2.justification;
+        }
+      }
       void postGoogleChatEvent({
         event: 'prescreening_outcome',
         applicationId: updated.id,
@@ -297,7 +373,7 @@ export default function App() {
         crlLevel: updated.technology.crlValidation?.crlLevel,
         outcome: updated.prescreeningOutcome || 'pending',
         rejectionReason: updated.rejectionReason,
-        ...buildChatReviewerPayload(updated, currentAnalysts),
+        ...chatPayload,
       });
     }
     if (updated?.prescreeningOutcome === 'shortlisted') {
@@ -307,9 +383,10 @@ export default function App() {
     } else if (updated?.prescreeningOutcome === 'rejected') {
       showToast(`2 Do not shortlist votes recorded. ${appId} marked Rejected & applicant emailed.`);
     } else {
-      showToast(`Prescreening vote recorded for ${appId}. Waiting for second analyst.`);
+      showToast(`Vote submitted & sealed for ${appId}. Results unseal once the 2nd analyst votes.`);
     }
     setReviewingApp(null);
+    setLockedReviewerSlot(null);
   };
 
   const handlePingGoogleChat = async (app: GrantApplication) => {
@@ -322,16 +399,38 @@ export default function App() {
       fundingRequested: app.market.fundingRequested,
       trlLevel: app.technology.trlLevel,
       crlLevel: app.technology.crlValidation?.crlLevel,
-      ...buildChatReviewerPayload(app, currentAnalysts),
+      ...buildChatReviewerPayload(app, currentAnalysts, true),
     });
 
     if (res.ok && !res.skipped) {
-      showToast(`Google Chat reminder posted to Space for ${app.id}!`);
+      const targets = res.deliveredTargets?.length ? ` (${res.deliveredTargets.join(', ')})` : '';
+      showToast(`Google Chat reminder sent for ${app.id}${targets}!`);
     } else if (res.skipped) {
-      showToast('GOOGLE_CHAT_WEBHOOK_URL is not configured on the server yet.');
+      showToast('No private analyst webhook or GOOGLE_CHAT_WEBHOOK_URL is configured yet.');
     } else {
       showToast(`Google Chat alert failed: ${res.error || 'Unknown error'}`);
     }
+  };
+
+  const handleTestAnalystWebhook = async (
+    analyst: AnalystProfile
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const res = await postGoogleChatEvent({
+      event: 'test_analyst',
+      applicationId: 'TEST-PING',
+      companyName: 'MRANTI Private Space Check',
+      reviewer1: {
+        id: analyst.id,
+        name: analyst.name,
+        email: analyst.email,
+        webhookUrl: analyst.googleChatWebhookUrl,
+      },
+    });
+    if (res.ok) {
+      showToast(`Private test alert sent to ${analyst.name}'s Google Chat Space!`);
+      return { ok: true };
+    }
+    return { ok: false, error: res.error || 'Failed to send test alert.' };
   };
 
   const handleAssignAnalyst = (appId: string, analystId: string) => {
@@ -344,6 +443,7 @@ export default function App() {
     name: string;
     email: string;
     specialization?: string;
+    googleChatWebhookUrl?: string;
   }) => {
     const res = await GrantStore.createAnalyst(input);
     setAnalysts(res.analysts);
@@ -359,7 +459,13 @@ export default function App() {
 
   const handleUpdateAnalyst = async (
     id: string,
-    updates: { name: string; email: string; specialization?: string; isActive?: boolean }
+    updates: {
+      name: string;
+      email: string;
+      specialization?: string;
+      isActive?: boolean;
+      googleChatWebhookUrl?: string;
+    }
   ) => {
     const res = await GrantStore.updateAnalyst(id, updates);
     setAnalysts(res.analysts);
@@ -643,7 +749,10 @@ export default function App() {
             <GrantCRM
               applications={applications}
               analysts={analysts}
-              onOpenReviewModal={(app) => setReviewingApp(app)}
+              onOpenReviewModal={(app) => {
+                setLockedReviewerSlot(null);
+                setReviewingApp(app);
+              }}
               onAssignAnalyst={handleAssignAnalyst}
               onUpdateStatus={handleUpdateStatus}
               onPingGoogleChat={handlePingGoogleChat}
@@ -663,6 +772,7 @@ export default function App() {
             <TreemapChart
               applications={applications}
               onSelectApplication={(app) => {
+                setLockedReviewerSlot(null);
                 setReviewingApp(app);
               }}
             />
@@ -677,6 +787,10 @@ export default function App() {
               onToggleAnalystStatus={handleToggleAnalystStatus}
               onSyncAnalysts={handleSyncAnalysts}
               onOpenDbModal={() => setShowDbModal(true)}
+              isCoordinatorUnlocked={isCoordinatorUnlocked}
+              onUnlockCoordinator={handleUnlockCoordinator}
+              onLockCoordinator={handleLockCoordinator}
+              onTestAnalystWebhook={handleTestAnalystWebhook}
               lang={lang}
             />
           )}
@@ -716,7 +830,14 @@ export default function App() {
         <DualReviewerModal
           application={reviewingApp}
           analysts={analysts}
-          onClose={() => setReviewingApp(null)}
+          lockedReviewerSlot={lockedReviewerSlot}
+          isCoordinatorUnlocked={isCoordinatorUnlocked}
+          onUnlockCoordinator={handleUnlockCoordinator}
+          onLockCoordinator={handleLockCoordinator}
+          onClose={() => {
+            setReviewingApp(null);
+            setLockedReviewerSlot(null);
+          }}
           onSubmitReview={handleSubmitPrescreeningVote}
           onAssignReviewers={handleAssignReviewers}
         />

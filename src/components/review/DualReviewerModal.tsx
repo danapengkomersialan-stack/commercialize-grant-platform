@@ -25,11 +25,22 @@ import {
   RefreshCw,
   Users,
   XCircle,
+  Lock,
+  Unlock,
+  KeyRound,
+  Copy,
+  Check,
+  EyeOff,
 } from 'lucide-react';
+import { buildAnalystReviewLink, createReviewTokenPair } from '../../services/reviewTokens';
 
 interface DualReviewerModalProps {
   application: GrantApplication;
   analysts?: AnalystProfile[];
+  lockedReviewerSlot?: 'r1' | 'r2' | null;
+  isCoordinatorUnlocked?: boolean;
+  onUnlockCoordinator?: (passcode: string) => Promise<{ ok: boolean; error?: string }>;
+  onLockCoordinator?: () => void;
   onClose: () => void;
   onSubmitReview: (
     appId: string,
@@ -40,6 +51,7 @@ interface DualReviewerModalProps {
       checklist: PrescreeningChecklist;
       overallVote: PrescreeningVoteOption;
       justification: string;
+      slot?: 'r1' | 'r2';
     }
   ) => void;
   onAssignReviewers: (appId: string, r1Id: string, r2Id: string) => void;
@@ -48,15 +60,29 @@ interface DualReviewerModalProps {
 export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
   application,
   analysts = MOCK_ANALYSTS,
+  lockedReviewerSlot = null,
+  isCoordinatorUnlocked = false,
+  onUnlockCoordinator,
+  onLockCoordinator,
   onClose,
   onSubmitReview,
   onAssignReviewers,
 }) => {
+  const bothSubmitted = Boolean(application.reviewer1Vote && application.reviewer2Vote);
+  const initialRole: 'r1' | 'r2' =
+    lockedReviewerSlot || (application.reviewer1Vote && !application.reviewer2Vote ? 'r2' : 'r1');
+
   const [activeTab, setActiveTab] = useState<'evaluate' | 'overview' | 'assign'>('evaluate');
-  const [selectedReviewerRole, setSelectedReviewerRole] = useState<'r1' | 'r2'>('r1');
+  const [selectedReviewerRole, setSelectedReviewerRole] = useState<'r1' | 'r2'>(initialRole);
 
   const activeAnalysts = analysts.filter((a) => a.isActive !== false);
   const selectablePool = activeAnalysts.length >= 2 ? activeAnalysts : analysts;
+
+  // Coordinator passcode state
+  const [passcodeInput, setPasscodeInput] = useState('');
+  const [passcodeError, setPasscodeError] = useState<string | null>(null);
+  const [verifyingPasscode, setVerifyingPasscode] = useState(false);
+  const [copiedLinkSlot, setCopiedLinkSlot] = useState<'r1' | 'r2' | null>(null);
 
   // Analyst assignment state
   const [assignR1, setAssignR1] = useState(
@@ -69,7 +95,12 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
   );
   const [assignError, setAssignError] = useState<string | null>(null);
 
-  const initialVote = application.reviewer1Vote;
+  const initialVote =
+    bothSubmitted
+      ? initialRole === 'r1'
+        ? application.reviewer1Vote
+        : application.reviewer2Vote
+      : undefined;
 
   const [checklist, setChecklist] = useState<PrescreeningChecklist>(
     initialVote?.checklist
@@ -100,13 +131,18 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
       subtitle: 'MRANTI Grant Analyst',
     };
 
+  const currentSavedVote =
+    selectedReviewerRole === 'r1' ? application.reviewer1Vote : application.reviewer2Vote;
+  const isCurrentSlotSealed = Boolean(currentSavedVote) && !bothSubmitted;
+
   const todayDisplay = new Date().toISOString().split('T')[0];
 
   const handleSwitchRole = (role: 'r1' | 'r2') => {
+    if (lockedReviewerSlot && role !== lockedReviewerSlot) return;
     setSelectedReviewerRole(role);
     setFormError(null);
     const existing = role === 'r1' ? application.reviewer1Vote : application.reviewer2Vote;
-    if (existing) {
+    if (existing && bothSubmitted) {
       setChecklist({ ...existing.checklist });
       setOverallVote(existing.overallVote);
       setJustification(existing.justification || '');
@@ -126,6 +162,10 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCurrentSlotSealed) {
+      setFormError('This analyst vote is already submitted and sealed until both analysts finish.');
+      return;
+    }
     if (!justification.trim()) {
       setFormError('Please enter a brief justification for your prescreening vote.');
       return;
@@ -138,7 +178,38 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
       checklist,
       overallVote,
       justification: justification.trim(),
+      slot: selectedReviewerRole,
     });
+  };
+
+  const handleCoordinatorUnlockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onUnlockCoordinator) return;
+    setVerifyingPasscode(true);
+    setPasscodeError(null);
+    try {
+      const res = await onUnlockCoordinator(passcodeInput);
+      if (!res.ok) {
+        setPasscodeError(res.error || 'Incorrect coordinator passcode.');
+      } else {
+        setPasscodeInput('');
+      }
+    } finally {
+      setVerifyingPasscode(false);
+    }
+  };
+
+  const tokenPair = application.reviewTokens?.r1 && application.reviewTokens?.r2
+    ? application.reviewTokens
+    : createReviewTokenPair();
+
+  const handleCopySealedLink = (slot: 'r1' | 'r2') => {
+    if (typeof window === 'undefined') return;
+    const token = slot === 'r1' ? tokenPair.r1 : tokenPair.r2;
+    const url = buildAnalystReviewLink(window.location.origin, application.id, token);
+    void navigator.clipboard?.writeText(url);
+    setCopiedLinkSlot(slot);
+    setTimeout(() => setCopiedLinkSlot(null), 2500);
   };
 
   const handleSaveAssignments = () => {
@@ -161,7 +232,7 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
     setAssignError(null);
   };
 
-  // Live preview of the two-analyst outcome including the currently edited vote
+  // Live preview only highlights outcomes once BOTH votes exist (never spoil hidden co-analyst vote)
   const previewVote: AnalystPrescreeningVote = {
     reviewerId: currentReviewerId,
     reviewerName: currentReviewerObj.name,
@@ -177,7 +248,9 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
     application.reviewer1Vote,
     application.reviewer2Vote
   );
-  const previewOutcome = evaluatePrescreeningOutcome(liveV1, liveV2);
+  const previewOutcome = bothSubmitted
+    ? evaluatePrescreeningOutcome(liveV1, liveV2)
+    : evaluatePrescreeningOutcome(undefined, undefined);
 
   // Quick Form 1 context hints mapped to A-F
   const sectionHints: Record<keyof PrescreeningChecklist, string> = {
@@ -247,12 +320,17 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab('assign')}
-            className={`pb-2.5 px-3 border-b-2 transition-colors ${
+            className={`pb-2.5 px-3 border-b-2 transition-colors flex items-center gap-1.5 ${
               activeTab === 'assign'
                 ? 'border-sky-600 text-sky-700 font-semibold'
                 : 'border-transparent text-slate-500 hover:text-slate-800'
             }`}
           >
+            {isCoordinatorUnlocked ? (
+              <Unlock className="w-3 h-3 text-emerald-600" />
+            ) : (
+              <Lock className="w-3 h-3 text-slate-400" />
+            )}
             Assign 2 Analysts
           </button>
         </div>
@@ -263,40 +341,98 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               {/* LEFT PANEL: Analyst Voting Template (Sections A-F + Overall Vote + Justification) */}
               <form onSubmit={handleSubmit} className="lg:col-span-7 space-y-4">
-                {/* Evaluator Slot Selector */}
+                {/* Evaluator Slot Selector / Blind Review Lock Banner */}
                 <div className="bg-slate-50 p-3.5 border border-slate-200 rounded-lg flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <span className="text-[11px] uppercase tracking-wider font-bold text-slate-500 block mb-1.5">
-                      Select Analyst Vote Slot:
-                    </span>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleSwitchRole('r1')}
-                        className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-                          selectedReviewerRole === 'r1'
-                            ? 'bg-sky-700 text-white shadow-xs'
-                            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        Analyst 1: {r1Identity?.name || 'Unassigned'}
-                        {application.reviewer1Vote && ' ✓'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSwitchRole('r2')}
-                        className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
-                          selectedReviewerRole === 'r2'
-                            ? 'bg-sky-700 text-white shadow-xs'
-                            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        Analyst 2: {r2Identity?.name || 'Unassigned'}
-                        {application.reviewer2Vote && ' ✓'}
-                      </button>
+                  {lockedReviewerSlot ? (
+                    <div className="flex items-center justify-between w-full gap-2">
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="p-1.5 rounded-md bg-sky-100 text-sky-800 border border-sky-200">
+                          <Lock className="w-3.5 h-3.5" />
+                        </span>
+                        <div>
+                          <div className="font-bold text-slate-900">
+                            Blind Review Mode — {lockedReviewerSlot === 'r1' ? 'Analyst 1' : 'Analyst 2'}:{' '}
+                            {currentReviewerObj.name}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            Locked to your assigned review link. Co-analyst votes remain hidden until 2/2 submit.
+                          </div>
+                        </div>
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <div>
+                      <span className="text-[11px] uppercase tracking-wider font-bold text-slate-500 block mb-1.5">
+                        Select Analyst Vote Slot (Votes stay sealed until 2/2):
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleSwitchRole('r1')}
+                          className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                            selectedReviewerRole === 'r1'
+                              ? 'bg-sky-700 text-white shadow-xs'
+                              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span>Analyst 1: {r1Identity?.name || 'Unassigned'}</span>
+                          {application.reviewer1Vote && (
+                            <span className="text-[10px] opacity-90">
+                              {bothSubmitted ? '✓' : '🔒 Sealed'}
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSwitchRole('r2')}
+                          className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5 ${
+                            selectedReviewerRole === 'r2'
+                              ? 'bg-sky-700 text-white shadow-xs'
+                              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span>Analyst 2: {r2Identity?.name || 'Unassigned'}</span>
+                          {application.reviewer2Vote && (
+                            <span className="text-[10px] opacity-90">
+                              {bothSubmitted ? '✓' : '🔒 Sealed'}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
+
+                {isCurrentSlotSealed ? (
+                  <div className="p-6 rounded-xl border border-slate-200 bg-slate-50 text-center space-y-3">
+                    <div className="w-11 h-11 rounded-full bg-emerald-100 text-emerald-700 border border-emerald-200 flex items-center justify-center mx-auto">
+                      <Lock className="w-5 h-5" />
+                    </div>
+                    <div className="space-y-1 max-w-md mx-auto">
+                      <h3 className="text-sm font-bold text-slate-900">
+                        {currentReviewerObj.name}&apos;s Vote Is Submitted &amp; Sealed
+                      </h3>
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        To prevent bias between analysts, Section A–F answers, Shortlist/Do not shortlist choice,
+                        and justification are hidden until both assigned analysts (2/2) complete their evaluation.
+                      </p>
+                    </div>
+                    {!lockedReviewerSlot && (
+                      <div className="pt-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSwitchRole(selectedReviewerRole === 'r1' ? 'r2' : 'r1')
+                          }
+                          className="px-4 py-2 text-xs font-semibold text-white bg-sky-700 hover:bg-sky-800 rounded-lg shadow-xs"
+                        >
+                          Switch to {selectedReviewerRole === 'r1' ? 'Analyst 2' : 'Analyst 1'} Slot
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
 
                 {/* Analyst Voting Template Card */}
                 <div className="border border-slate-200 rounded-xl overflow-hidden shadow-xs bg-white">
@@ -454,6 +590,8 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
                     Submit {selectedReviewerRole === 'r1' ? 'Analyst 1' : 'Analyst 2'} Vote
                   </button>
                 </div>
+                  </>
+                )}
               </form>
 
               {/* RIGHT PANEL: Two-analyst decision outcomes */}
@@ -554,20 +692,33 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
                           {slot.label}: {slot.identity?.name || 'Unassigned'}
                         </span>
                         {slot.vote ? (
-                          <span
-                            className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                              slot.vote.overallVote === 'shortlist'
-                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                                : 'bg-rose-100 text-rose-800 border border-rose-200'
-                            }`}
-                          >
-                            {slot.vote.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}
-                          </span>
+                          bothSubmitted ? (
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                slot.vote.overallVote === 'shortlist'
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                  : 'bg-rose-100 text-rose-800 border border-rose-200'
+                              }`}
+                            >
+                              {slot.vote.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200 inline-flex items-center gap-1">
+                              <Lock className="w-2.5 h-2.5 text-emerald-600" />
+                              Submitted &amp; Sealed
+                            </span>
+                          )
                         ) : (
                           <span className="text-[10px] text-slate-400 italic">Pending vote</span>
                         )}
                       </div>
-                      {slot.vote && (
+                      {slot.vote && !bothSubmitted && (
+                        <p className="text-[11px] text-slate-500 flex items-center gap-1.5 pt-0.5">
+                          <EyeOff className="w-3 h-3 text-slate-400 shrink-0" />
+                          <span>Answers &amp; justification hidden until both analysts vote (2/2).</span>
+                        </p>
+                      )}
+                      {slot.vote && bothSubmitted && (
                         <>
                           <div className="flex flex-wrap gap-1">
                             {PRESCREENING_SECTIONS.map((s) => {
@@ -754,14 +905,70 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
           )}
 
           {activeTab === 'assign' && (
-            <div className="space-y-4">
-              <div className="p-4 bg-sky-50 border border-sky-200 rounded-lg text-xs text-sky-900 flex items-start gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-sky-700 mt-0.5 shrink-0" />
-                <div>
-                  <strong>Independent Dual-Analyst Assignment (Active Analysts Only):</strong>{' '}
-                  New submissions are automatically distributed evenly across active analysts with
-                  two distinct analysts assigned. You may manually override or re-balance below.
+            !isCoordinatorUnlocked ? (
+              <div className="max-w-md mx-auto my-6 bg-slate-50 border border-slate-200 rounded-xl p-6 space-y-4 text-center">
+                <div className="w-11 h-11 rounded-full bg-amber-100 text-amber-800 border border-amber-200 flex items-center justify-center mx-auto">
+                  <KeyRound className="w-5 h-5" />
                 </div>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Coordinator Authorization Required
+                  </h3>
+                  <p className="text-xs text-slate-600">
+                    Only the Grant Coordinator can reassign analysts or copy personal review links.
+                    Enter the coordinator passcode to unlock.
+                  </p>
+                </div>
+
+                <form onSubmit={handleCoordinatorUnlockSubmit} className="space-y-3 text-left">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                      Coordinator Passcode
+                    </label>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      value={passcodeInput}
+                      onChange={(e) => {
+                        setPasscodeInput(e.target.value);
+                        if (passcodeError) setPasscodeError(null);
+                      }}
+                      placeholder="Enter passcode..."
+                      className="w-full text-xs border border-slate-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-sky-500 font-mono"
+                    />
+                    {passcodeError && (
+                      <p className="text-xs text-rose-700 font-semibold mt-1">{passcodeError}</p>
+                    )}
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={verifyingPasscode}
+                    className="w-full py-2 px-4 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg flex items-center justify-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Unlock className="w-3.5 h-3.5" />
+                    <span>{verifyingPasscode ? 'Verifying...' : 'Unlock Coordinator Controls'}</span>
+                  </button>
+                </form>
+              </div>
+            ) : (
+            <div className="space-y-4">
+              <div className="p-4 bg-sky-50 border border-sky-200 rounded-lg text-xs text-sky-900 flex flex-wrap items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5 flex-1 min-w-[240px]">
+                  <ShieldCheck className="w-4 h-4 text-sky-700 mt-0.5 shrink-0" />
+                  <div>
+                    <strong>Coordinator Reassignment (Active Analysts Only):</strong>{' '}
+                    Keeping one analyst unchanged preserves their sealed vote and review link while generating a fresh link for the newly assigned analyst.
+                  </div>
+                </div>
+                {onLockCoordinator && (
+                  <button
+                    type="button"
+                    onClick={onLockCoordinator}
+                    className="px-2.5 py-1 text-[11px] font-semibold bg-white text-slate-700 border border-slate-300 rounded-md hover:bg-slate-100 flex items-center gap-1 shrink-0"
+                  >
+                    <Lock className="w-3 h-3" /> Lock
+                  </button>
+                )}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -834,7 +1041,46 @@ export const DualReviewerModal: React.FC<DualReviewerModalProps> = ({
                   Update Assigned Analysts &amp; Send Invites
                 </button>
               </div>
+
+              {/* Sealed Individual Links for Coordinator */}
+              <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-2.5 text-xs">
+                <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-sky-700" />
+                  <span>Personal Sealed Review Links (Send to Respective Analyst Only)</span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {[
+                    { slot: 'r1' as const, label: `Analyst 1: ${r1Identity?.name || 'Unassigned'}` },
+                    { slot: 'r2' as const, label: `Analyst 2: ${r2Identity?.name || 'Unassigned'}` },
+                  ].map((item) => (
+                    <div
+                      key={item.slot}
+                      className="p-2.5 bg-white border border-slate-200 rounded-lg flex items-center justify-between gap-2"
+                    >
+                      <span className="font-medium text-slate-800 truncate">{item.label}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopySealedLink(item.slot)}
+                        className="px-2.5 py-1 text-[11px] font-semibold bg-sky-50 text-sky-800 border border-sky-200 rounded hover:bg-sky-100 flex items-center gap-1 shrink-0"
+                      >
+                        {copiedLinkSlot === item.slot ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-600" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy Link</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
+            )
           )}
         </div>
       </div>

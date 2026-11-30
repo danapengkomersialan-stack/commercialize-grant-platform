@@ -260,10 +260,13 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
       if (selectedAnalystId !== 'all') {
         const isR1 = app.assignedReviewers?.[0] === selectedAnalystId;
         const isR2 = app.assignedReviewers?.[1] === selectedAnalystId;
+        const isDueDiligencePhase =
+          app.status === 'analyst_due_diligence' || app.status === 'awarded';
         const isDd =
-          app.assignedAnalystId === selectedAnalystId ||
-          (selectedAnalystObj &&
-            app.assignedAnalystName?.toLowerCase() === selectedAnalystObj.name.toLowerCase());
+          isDueDiligencePhase &&
+          (app.assignedAnalystId === selectedAnalystId ||
+            (Boolean(selectedAnalystObj) &&
+              app.assignedAnalystName?.toLowerCase() === selectedAnalystObj?.name.toLowerCase()));
         return isR1 || isR2 || isDd;
       }
 
@@ -629,10 +632,22 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                           {app.assignedReviewers?.length >= 2 && (
                             <div className="text-[10px] text-slate-600 truncate">
                               A1: {resolveReviewerIdentity(app.assignedReviewers[0], analysts)?.name || app.assignedReviewers[0]}
-                              {app.reviewer1Vote ? (app.reviewer1Vote.overallVote === 'shortlist' ? ' (✓)' : ' (✗)') : ''}
+                              {app.reviewer1Vote
+                                ? summary.voteCount === 2
+                                  ? app.reviewer1Vote.overallVote === 'shortlist'
+                                    ? ' (✓)'
+                                    : ' (✗)'
+                                  : ' (🔒)'
+                                : ''}
                               {' · '}
                               A2: {resolveReviewerIdentity(app.assignedReviewers[1], analysts)?.name || app.assignedReviewers[1]}
-                              {app.reviewer2Vote ? (app.reviewer2Vote.overallVote === 'shortlist' ? ' (✓)' : ' (✗)') : ''}
+                              {app.reviewer2Vote
+                                ? summary.voteCount === 2
+                                  ? app.reviewer2Vote.overallVote === 'shortlist'
+                                    ? ' (✓)'
+                                    : ' (✗)'
+                                  : ' (🔒)'
+                                : ''}
                             </div>
                           )}
 
@@ -1209,21 +1224,25 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                             <div>
                               <strong>Analyst 1:</strong>{' '}
                               {v1
-                                ? `${v1.reviewerName} — ${v1.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}`
+                                ? summary.voteCount === 2
+                                  ? `${v1.reviewerName} — ${v1.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}`
+                                  : `${v1.reviewerName} — Submitted (Vote sealed until 2/2)`
                                 : 'Pending'}
                             </div>
                             <div>
                               <strong>Analyst 2:</strong>{' '}
                               {v2
-                                ? `${v2.reviewerName} — ${v2.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}`
+                                ? summary.voteCount === 2
+                                  ? `${v2.reviewerName} — ${v2.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}`
+                                  : `${v2.reviewerName} — Submitted (Vote sealed until 2/2)`
                                 : 'Pending'}
                             </div>
-                            {selectedAppForDetail.rejectionReason && (
+                            {selectedAppForDetail.rejectionReason && summary.voteCount === 2 && (
                               <div className="text-[10px] text-rose-700 bg-rose-50 border border-rose-200 rounded p-1.5 mt-1">
                                 <strong>Rejection Reason:</strong> {selectedAppForDetail.rejectionReason}
                               </div>
                             )}
-                            {v1?.justification && !selectedAppForDetail.rejectionReason && (
+                            {v1?.justification && summary.voteCount === 2 && !selectedAppForDetail.rejectionReason && (
                               <div className="text-[10px] text-slate-500 italic mt-1 line-clamp-2">
                                 "{v1.justification}"
                               </div>
@@ -1874,6 +1893,18 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                     </div>
                   )}
 
+                  {summary.voteCount < 2 && (
+                    <div className="p-3.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-800 flex items-start gap-2.5">
+                      <ShieldCheck className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
+                      <div className="text-xs">
+                        <div className="font-bold">Blind Review Active — Votes Sealed Until Both Analysts Submit ({summary.voteCount}/2)</div>
+                        <p className="text-[11px] text-slate-600">
+                          Section A–F ratings, overall decisions, and justifications remain hidden until both assigned analysts complete their reviews.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Sub-view toggle */}
                   <div className="flex flex-wrap items-center justify-between border-b border-slate-200 pb-2 gap-2">
                     <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg text-xs font-medium">
@@ -1925,8 +1956,28 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                             <tr key={sec.key} className="hover:bg-slate-50/70">
                               <td className="p-3 text-center font-bold text-emerald-800">{sec.code}</td>
                               <td className="p-3 text-slate-800 font-medium">{sec.label}</td>
-                              <td className="p-3 text-center">{renderChoiceBadge(v1?.checklist?.[sec.key])}</td>
-                              <td className="p-3 text-center">{renderChoiceBadge(v2?.checklist?.[sec.key])}</td>
+                              <td className="p-3 text-center">
+                                {v1 ? (
+                                  summary.voteCount === 2 ? (
+                                    renderChoiceBadge(v1.checklist?.[sec.key])
+                                  ) : (
+                                    <span className="text-[11px] text-slate-500 italic">Sealed</span>
+                                  )
+                                ) : (
+                                  renderChoiceBadge(undefined)
+                                )}
+                              </td>
+                              <td className="p-3 text-center">
+                                {v2 ? (
+                                  summary.voteCount === 2 ? (
+                                    renderChoiceBadge(v2.checklist?.[sec.key])
+                                  ) : (
+                                    <span className="text-[11px] text-slate-500 italic">Sealed</span>
+                                  )
+                                ) : (
+                                  renderChoiceBadge(undefined)
+                                )}
+                              </td>
                             </tr>
                           ))}
                           <tr className="bg-slate-50 font-semibold border-t-2 border-slate-200">
@@ -1934,40 +1985,52 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                             <td className="p-3 text-slate-900">Overall Vote &amp; Justification</td>
                             <td className="p-3 text-center">
                               {v1 ? (
-                                <div className="space-y-1">
-                                  <span
-                                    className={`inline-block px-2 py-0.5 rounded border text-[11px] font-bold ${
-                                      v1.overallVote === 'shortlist'
-                                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                        : 'bg-rose-100 text-rose-800 border-rose-300'
-                                    }`}
-                                  >
-                                    {v1.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}
+                                summary.voteCount === 2 ? (
+                                  <div className="space-y-1">
+                                    <span
+                                      className={`inline-block px-2 py-0.5 rounded border text-[11px] font-bold ${
+                                        v1.overallVote === 'shortlist'
+                                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                          : 'bg-rose-100 text-rose-800 border-rose-300'
+                                      }`}
+                                    >
+                                      {v1.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}
+                                    </span>
+                                    <p className="text-[10px] text-slate-600 font-normal italic text-left">
+                                      "{v1.justification}"
+                                    </p>
+                                  </div>
+                                ) : (
+                                  <span className="inline-block px-2 py-0.5 rounded border border-slate-200 bg-white text-[11px] text-slate-600">
+                                    🔒 Sealed until 2/2
                                   </span>
-                                  <p className="text-[10px] text-slate-600 font-normal italic text-left">
-                                    "{v1.justification}"
-                                  </p>
-                                </div>
+                                )
                               ) : (
                                 <span className="text-slate-400 italic font-normal">Vote pending</span>
                               )}
                             </td>
                             <td className="p-3 text-center">
                               {v2 ? (
-                                <div className="space-y-1">
-                                  <span
-                                    className={`inline-block px-2 py-0.5 rounded border text-[11px] font-bold ${
-                                      v2.overallVote === 'shortlist'
-                                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                        : 'bg-rose-100 text-rose-800 border-rose-300'
-                                    }`}
-                                  >
-                                    {v2.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}
+                                summary.voteCount === 2 ? (
+                                  <div className="space-y-1">
+                                    <span
+                                      className={`inline-block px-2 py-0.5 rounded border text-[11px] font-bold ${
+                                        v2.overallVote === 'shortlist'
+                                          ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                          : 'bg-rose-100 text-rose-800 border-rose-300'
+                                      }`}
+                                    >
+                                      {v2.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}
+                                    </span>
+                                    <p className="text-[10px] text-slate-600 font-normal italic text-left">
+                                      "{v2.justification}"
+                                    </p>
+                                  </div>
+                                ) : (
+                                  <span className="inline-block px-2 py-0.5 rounded border border-slate-200 bg-white text-[11px] text-slate-600">
+                                    🔒 Sealed until 2/2
                                   </span>
-                                  <p className="text-[10px] text-slate-600 font-normal italic text-left">
-                                    "{v2.justification}"
-                                  </p>
-                                </div>
+                                )
                               ) : (
                                 <span className="text-slate-400 italic font-normal">Vote pending</span>
                               )}
@@ -1996,47 +2059,63 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                               </span>
                             </div>
                             {slot.vote && (
-                              <span
-                                className={`font-bold text-xs px-2.5 py-1 rounded border ${
-                                  slot.vote.overallVote === 'shortlist'
-                                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                    : 'bg-rose-50 text-rose-800 border-rose-200'
-                                }`}
-                              >
-                                {slot.vote.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}
-                              </span>
+                              summary.voteCount === 2 ? (
+                                <span
+                                  className={`font-bold text-xs px-2.5 py-1 rounded border ${
+                                    slot.vote.overallVote === 'shortlist'
+                                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                      : 'bg-rose-50 text-rose-800 border-rose-200'
+                                  }`}
+                                >
+                                  {slot.vote.overallVote === 'shortlist' ? 'Shortlist' : 'Do not shortlist'}
+                                </span>
+                              ) : (
+                                <span className="font-bold text-xs px-2.5 py-1 rounded border bg-slate-100 text-slate-700 border-slate-200">
+                                  🔒 Sealed until 2/2
+                                </span>
+                              )
                             )}
                           </div>
 
                           {slot.vote ? (
-                            <div className="space-y-3">
-                              <div className="text-[11px] text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-100 space-y-1">
-                                <div><strong>Analyst:</strong> {slot.vote.reviewerName}</div>
-                                <div><strong>Date Evaluated:</strong> {slot.vote.evaluatedAt}</div>
-                              </div>
+                            summary.voteCount === 2 ? (
+                              <div className="space-y-3">
+                                <div className="text-[11px] text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-100 space-y-1">
+                                  <div><strong>Analyst:</strong> {slot.vote.reviewerName}</div>
+                                  <div><strong>Date Evaluated:</strong> {slot.vote.evaluatedAt}</div>
+                                </div>
 
-                              <div className="space-y-1.5">
-                                {PRESCREENING_SECTIONS.map((sec) => (
-                                  <div
-                                    key={sec.key}
-                                    className="p-2.5 bg-slate-50 rounded-lg border border-slate-200 flex items-center justify-between gap-2 text-xs"
-                                  >
-                                    <span className="text-slate-800">
-                                      <strong className="text-emerald-800 mr-1.5">{sec.code}</strong>
-                                      {sec.label}
-                                    </span>
-                                    {renderChoiceBadge(slot.vote?.checklist?.[sec.key])}
-                                  </div>
-                                ))}
-                              </div>
+                                <div className="space-y-1.5">
+                                  {PRESCREENING_SECTIONS.map((sec) => (
+                                    <div
+                                      key={sec.key}
+                                      className="p-2.5 bg-slate-50 rounded-lg border border-slate-200 flex items-center justify-between gap-2 text-xs"
+                                    >
+                                      <span className="text-slate-800">
+                                        <strong className="text-emerald-800 mr-1.5">{sec.code}</strong>
+                                        {sec.label}
+                                      </span>
+                                      {renderChoiceBadge(slot.vote?.checklist?.[sec.key])}
+                                    </div>
+                                  ))}
+                                </div>
 
-                              <div className="pt-2 border-t border-slate-100">
-                                <span className="font-bold text-slate-800 block mb-1 text-xs">Written Justification:</span>
-                                <p className="p-2.5 bg-slate-50 rounded-lg border border-slate-200 italic text-slate-700 text-xs leading-relaxed">
-                                  "{slot.vote.justification}"
+                                <div className="pt-2 border-t border-slate-100">
+                                  <span className="font-bold text-slate-800 block mb-1 text-xs">Written Justification:</span>
+                                  <p className="p-2.5 bg-slate-50 rounded-lg border border-slate-200 italic text-slate-700 text-xs leading-relaxed">
+                                    "{slot.vote.justification}"
+                                  </p>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="p-8 text-center text-slate-500 space-y-2 bg-slate-50/70 rounded-lg border border-slate-100">
+                                <ShieldCheck className="w-6 h-6 mx-auto text-sky-600" />
+                                <p className="font-semibold text-xs text-slate-800">Vote Submitted &amp; Sealed</p>
+                                <p className="text-[11px] text-slate-500">
+                                  Hidden to prevent bias until the second assigned analyst submits their review.
                                 </p>
                               </div>
-                            </div>
+                            )
                           ) : (
                             <div className="p-8 text-center text-slate-400 space-y-2">
                               <Clock className="w-6 h-6 mx-auto text-slate-300" />

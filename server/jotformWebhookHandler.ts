@@ -18,6 +18,7 @@ import {
 } from '../src/services/jotformParser.ts';
 import { sendGoogleChatNotification } from './googleChatNotifier.ts';
 import { inferOriginFromRequest } from './notifyChatHandler.ts';
+import { createReviewTokenPair } from '../src/services/reviewTokens.ts';
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB cap
 
@@ -367,7 +368,7 @@ async function saveViaSupabaseClient(
 
   const { data: existingApp } = await client
     .from('applications')
-    .select('id, status, supplementary_submissions, assigned_reviewer_1_id, assigned_reviewer_2_id')
+    .select('id, status, supplementary_submissions, assigned_reviewer_1_id, assigned_reviewer_2_id, form_data')
     .ilike('id', appId)
     .maybeSingle();
 
@@ -376,10 +377,18 @@ async function saveViaSupabaseClient(
   // Fetch active analysts & existing review workloads for even auto-assignment (Reviewer 1 !== Reviewer 2)
   let analystPool: AnalystProfile[] = DEFAULT_MRANTI_ANALYSTS;
   try {
-    const { data: analystRows, error: analystErr } = await client
+    let { data: analystRows, error: analystErr } = await client
       .from('analysts')
-      .select('id, name, email, specialization, active_cases_count, is_active')
+      .select('id, name, email, specialization, active_cases_count, is_active, google_chat_webhook_url')
       .order('id', { ascending: true });
+    if (analystErr && analystErr.message.toLowerCase().includes('google_chat_webhook_url')) {
+      const fallback = await client
+        .from('analysts')
+        .select('id, name, email, specialization, active_cases_count, is_active')
+        .order('id', { ascending: true });
+      analystRows = fallback.data as any;
+      analystErr = fallback.error;
+    }
     if (!analystErr && Array.isArray(analystRows) && analystRows.length > 0) {
       analystPool = analystRows.map((a: any) => ({
         id: a.id,
@@ -388,6 +397,7 @@ async function saveViaSupabaseClient(
         specialization: a.specialization || 'MRANTI Grant Analyst',
         activeCasesCount: Number(a.active_cases_count || 0),
         isActive: a.is_active !== false,
+        googleChatWebhookUrl: a.google_chat_webhook_url || undefined,
       }));
     }
   } catch {
@@ -412,6 +422,25 @@ async function saveViaSupabaseClient(
     assignedReviewer1Id = balanced.reviewer1Id;
     assignedReviewer2Id = balanced.reviewer2Id;
   }
+
+  const existingPrescreening =
+    existingApp?.form_data &&
+    typeof existingApp.form_data === 'object' &&
+    (existingApp.form_data as any).__prescreening
+      ? (existingApp.form_data as any).__prescreening
+      : {};
+  const reviewTokens =
+    existingPrescreening.reviewTokens?.r1 && existingPrescreening.reviewTokens?.r2
+      ? existingPrescreening.reviewTokens
+      : createReviewTokenPair();
+
+  const mergedFormData = {
+    ...(form1.formData || {}),
+    __prescreening: {
+      ...existingPrescreening,
+      reviewTokens,
+    },
+  };
 
   const { error: appErr } = await client.from('applications').upsert(
     {
@@ -447,7 +476,7 @@ async function saveViaSupabaseClient(
       export_potential: form1.market.exportPotential,
       assigned_reviewer_1_id: assignedReviewer1Id || null,
       assigned_reviewer_2_id: assignedReviewer2Id || null,
-      form_data: form1.formData || {},
+      form_data: mergedFormData,
       supplementary_submissions: existingApp?.supplementary_submissions || [],
       documents: form1.documents || [],
       updated_at: new Date().toISOString(),
@@ -531,10 +560,24 @@ async function saveViaSupabaseClient(
         trlLevel: form1.technology.trlLevel,
         crlLevel: form1.technology.crlValidation?.crlLevel,
         reviewer1: r1Obj
-          ? { id: r1Obj.id, name: r1Obj.name, email: r1Obj.email, voted: false }
+          ? {
+              id: r1Obj.id,
+              name: r1Obj.name,
+              email: r1Obj.email,
+              voted: false,
+              webhookUrl: r1Obj.googleChatWebhookUrl,
+              reviewToken: reviewTokens.r1,
+            }
           : undefined,
         reviewer2: r2Obj
-          ? { id: r2Obj.id, name: r2Obj.name, email: r2Obj.email, voted: false }
+          ? {
+              id: r2Obj.id,
+              name: r2Obj.name,
+              email: r2Obj.email,
+              voted: false,
+              webhookUrl: r2Obj.googleChatWebhookUrl,
+              reviewToken: reviewTokens.r2,
+            }
           : undefined,
         appUrl: appBaseUrl,
       });
@@ -693,7 +736,7 @@ async function saveViaDirectPostgres(
   const companyId = compRes.rows[0].id;
 
   const existingAppRes = await pool.query(
-    `SELECT id, assigned_reviewer_1_id, assigned_reviewer_2_id
+    `SELECT id, assigned_reviewer_1_id, assigned_reviewer_2_id, form_data
      FROM applications WHERE LOWER(id) = LOWER($1) LIMIT 1`,
     [appId]
   );
@@ -702,9 +745,16 @@ async function saveViaDirectPostgres(
 
   let pgAnalysts: AnalystProfile[] = DEFAULT_MRANTI_ANALYSTS;
   try {
-    const aRes = await pool.query(
-      `SELECT id, name, email, specialization, active_cases_count, is_active FROM analysts ORDER BY id ASC`
-    );
+    let aRes;
+    try {
+      aRes = await pool.query(
+        `SELECT id, name, email, specialization, active_cases_count, is_active, google_chat_webhook_url FROM analysts ORDER BY id ASC`
+      );
+    } catch {
+      aRes = await pool.query(
+        `SELECT id, name, email, specialization, active_cases_count, is_active FROM analysts ORDER BY id ASC`
+      );
+    }
     if (aRes.rows.length > 0) {
       pgAnalysts = aRes.rows.map((a: any) => ({
         id: a.id,
@@ -713,6 +763,7 @@ async function saveViaDirectPostgres(
         specialization: a.specialization || 'MRANTI Grant Analyst',
         activeCasesCount: Number(a.active_cases_count || 0),
         isActive: a.is_active !== false,
+        googleChatWebhookUrl: a.google_chat_webhook_url || undefined,
       }));
     }
   } catch {
@@ -730,6 +781,25 @@ async function saveViaDirectPostgres(
     pgReviewer1Id = balanced.reviewer1Id;
     pgReviewer2Id = balanced.reviewer2Id;
   }
+
+  const pgExistingPrescreening =
+    existingRow?.form_data &&
+    typeof existingRow.form_data === 'object' &&
+    existingRow.form_data.__prescreening
+      ? existingRow.form_data.__prescreening
+      : {};
+  const pgReviewTokens =
+    pgExistingPrescreening.reviewTokens?.r1 && pgExistingPrescreening.reviewTokens?.r2
+      ? pgExistingPrescreening.reviewTokens
+      : createReviewTokenPair();
+
+  const pgMergedFormData = {
+    ...(form1.formData || {}),
+    __prescreening: {
+      ...pgExistingPrescreening,
+      reviewTokens: pgReviewTokens,
+    },
+  };
 
   await pool.query(
     `INSERT INTO applications (
@@ -794,7 +864,7 @@ async function saveViaDirectPostgres(
       form1.market.exportPotential,
       pgReviewer1Id || null,
       pgReviewer2Id || null,
-      JSON.stringify(form1.formData || {}),
+      JSON.stringify(pgMergedFormData),
       JSON.stringify(form1.documents || []),
     ]
   );
@@ -812,10 +882,24 @@ async function saveViaDirectPostgres(
         trlLevel: form1.technology.trlLevel,
         crlLevel: form1.technology.crlValidation?.crlLevel,
         reviewer1: r1Obj
-          ? { id: r1Obj.id, name: r1Obj.name, email: r1Obj.email, voted: false }
+          ? {
+              id: r1Obj.id,
+              name: r1Obj.name,
+              email: r1Obj.email,
+              voted: false,
+              webhookUrl: r1Obj.googleChatWebhookUrl,
+              reviewToken: pgReviewTokens.r1,
+            }
           : undefined,
         reviewer2: r2Obj
-          ? { id: r2Obj.id, name: r2Obj.name, email: r2Obj.email, voted: false }
+          ? {
+              id: r2Obj.id,
+              name: r2Obj.name,
+              email: r2Obj.email,
+              voted: false,
+              webhookUrl: r2Obj.googleChatWebhookUrl,
+              reviewToken: pgReviewTokens.r2,
+            }
           : undefined,
         appUrl: appBaseUrl,
       });

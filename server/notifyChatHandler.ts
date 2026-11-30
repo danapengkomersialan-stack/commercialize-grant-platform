@@ -91,7 +91,23 @@ export async function handleNotifyChatRequest(
 
   try {
     const body = (await readJsonBody(req)) as Partial<GoogleChatEventPayload>;
-    if (!body.event || !body.applicationId || !body.companyName) {
+    if (!body.event) {
+      sendJson(res, 400, {
+        ok: false,
+        error: 'Missing required field: event.',
+      });
+      return;
+    }
+
+    if (body.event === 'test_analyst') {
+      if (!body.reviewer1?.name) {
+        sendJson(res, 400, {
+          ok: false,
+          error: 'Missing analyst details for private Space test.',
+        });
+        return;
+      }
+    } else if (!body.applicationId || !body.companyName) {
       sendJson(res, 400, {
         ok: false,
         error: 'Missing required fields: event, applicationId, and companyName.',
@@ -101,6 +117,8 @@ export async function handleNotifyChatRequest(
 
     const result = await sendGoogleChatNotification({
       ...(body as GoogleChatEventPayload),
+      applicationId: body.applicationId || 'TEST-PING',
+      companyName: body.companyName || 'MRANTI Private Space Check',
       appUrl: body.appUrl || inferOriginFromRequest(req),
     });
 
@@ -109,6 +127,8 @@ export async function handleNotifyChatRequest(
       skipped: Boolean(result.skipped),
       statusCode: result.statusCode,
       error: result.error,
+      mode: result.mode,
+      deliveredTargets: result.deliveredTargets,
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Unexpected chat notification error';

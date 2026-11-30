@@ -236,6 +236,7 @@ export interface GrantApplication {
   documents: DocumentAttachment[];
   declarations?: Form1Declarations; // Section G
   assignedReviewers: [string, string]; // [analyst1Id, analyst2Id]
+  reviewTokens?: { r1: string; r2: string };
   reviewer1Vote?: AnalystPrescreeningVote;
   reviewer2Vote?: AnalystPrescreeningVote;
   prescreeningOutcome?: PrescreeningOutcome;
@@ -292,5 +293,6 @@ export interface AnalystProfile {
   specialization: string;
   activeCasesCount: number;
   isActive: boolean;
+  googleChatWebhookUrl?: string;
   createdAt?: string;
 }

@@ -66,7 +66,7 @@ export function pickBalancedAnalystReviewers(
 export function resolveReviewerIdentity(
   id: string | undefined,
   analysts: AnalystProfile[]
-): { id: string; name: string; email: string; subtitle: string } | undefined {
+): { id: string; name: string; email: string; subtitle: string; googleChatWebhookUrl?: string } | undefined {
   if (!id) return undefined;
 
   const analystMatch = analysts.find((a) => a.id === id);
@@ -76,6 +76,7 @@ export function resolveReviewerIdentity(
       name: analystMatch.name,
       email: analystMatch.email,
       subtitle: analystMatch.specialization || 'MRANTI Grant Analyst',
+      googleChatWebhookUrl: analystMatch.googleChatWebhookUrl,
     };
   }
 
