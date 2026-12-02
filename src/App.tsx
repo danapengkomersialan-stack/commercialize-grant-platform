@@ -170,7 +170,7 @@ export default function App() {
     return () => window.clearInterval(interval);
   }, []);
 
-  // Auto-open application review modal when arriving via Google Chat ?app=<ID>&token=<TOKEN> deep link
+  // Auto-open application review modal when arriving via email ?app=<ID>&token=<TOKEN> deep link
   useEffect(() => {
     const targetId = deepLinkAppIdRef.current;
     if (!targetId || applications.length === 0) return;
@@ -236,7 +236,7 @@ export default function App() {
     showToast('Coordinator mode locked.');
   };
 
-  const buildChatReviewerPayload = (
+  const buildEmailReviewerPayload = (
     app: GrantApplication,
     analystList: AnalystProfile[],
     includePrivateTokens = true
@@ -247,36 +247,36 @@ export default function App() {
     const r2Info = resolveReviewerIdentity(r2Id, analystList);
 
     return {
-      reviewer1: r1Info || app.reviewer1Vote
-        ? {
-            id: r1Id,
-            name: r1Info?.name || app.reviewer1Vote?.reviewerName || r1Id || 'Analyst 1',
-            email: r1Info?.email,
-            voted: Boolean(app.reviewer1Vote),
-            overallVote: app.reviewer1Vote?.overallVote,
-            justification: app.reviewer1Vote?.justification,
-            webhookUrl: r1Info?.googleChatWebhookUrl,
-            reviewToken: includePrivateTokens ? app.reviewTokens?.r1 : undefined,
-          }
-        : undefined,
-      reviewer2: r2Info || app.reviewer2Vote
-        ? {
-            id: r2Id,
-            name: r2Info?.name || app.reviewer2Vote?.reviewerName || r2Id || 'Analyst 2',
-            email: r2Info?.email,
-            voted: Boolean(app.reviewer2Vote),
-            overallVote: app.reviewer2Vote?.overallVote,
-            justification: app.reviewer2Vote?.justification,
-            webhookUrl: r2Info?.googleChatWebhookUrl,
-            reviewToken: includePrivateTokens ? app.reviewTokens?.r2 : undefined,
-          }
-        : undefined,
+      reviewer1:
+        r1Info || app.reviewer1Vote
+          ? {
+              id: r1Id,
+              name: r1Info?.name || app.reviewer1Vote?.reviewerName || r1Id || 'Analyst 1',
+              email: r1Info?.email,
+              voted: Boolean(app.reviewer1Vote),
+              overallVote: app.reviewer1Vote?.overallVote,
+              justification: app.reviewer1Vote?.justification,
+              reviewToken: includePrivateTokens ? app.reviewTokens?.r1 : undefined,
+            }
+          : undefined,
+      reviewer2:
+        r2Info || app.reviewer2Vote
+          ? {
+              id: r2Id,
+              name: r2Info?.name || app.reviewer2Vote?.reviewerName || r2Id || 'Analyst 2',
+              email: r2Info?.email,
+              voted: Boolean(app.reviewer2Vote),
+              overallVote: app.reviewer2Vote?.overallVote,
+              justification: app.reviewer2Vote?.justification,
+              reviewToken: includePrivateTokens ? app.reviewTokens?.r2 : undefined,
+            }
+          : undefined,
     };
   };
 
-  const postGoogleChatEvent = async (payload: Record<string, any>) => {
+  const postEmailEvent = async (payload: Record<string, any>) => {
     try {
-      const response = await fetch('/api/notify-chat', {
+      const response = await fetch('/api/send-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -288,21 +288,21 @@ export default function App() {
         ok?: boolean;
         skipped?: boolean;
         error?: string;
-        mode?: 'private_analysts' | 'shared_space' | 'mixed';
+        mode?: 'private_analysts' | 'coordinator_summary' | 'manual_applicant';
         deliveredTargets?: string[];
       };
     } catch {
-      return { ok: false, error: 'Unable to reach notification endpoint.' };
+      return { ok: false, error: 'Unable to reach email notification endpoint.' };
     }
   };
 
   const handleCreateApplication = (appData: any) => {
     const created = GrantStore.createApplication(appData);
     reloadData();
-    showToast(`Application ${created.id} submitted successfully! Confirmation email dispatched.`);
+    showToast(`Application ${created.id} submitted! Private review emails queued for assigned analysts.`);
     const currentAnalysts = GrantStore.getAnalysts();
     if (created.assignedReviewers?.length) {
-      void postGoogleChatEvent({
+      void postEmailEvent({
         event: 'new_assignment',
         applicationId: created.id,
         companyName: created.company.name,
@@ -310,7 +310,7 @@ export default function App() {
         fundingRequested: created.market.fundingRequested,
         trlLevel: created.technology.trlLevel,
         crlLevel: created.technology.crlValidation?.crlLevel,
-        ...buildChatReviewerPayload(created, currentAnalysts),
+        ...buildEmailReviewerPayload(created, currentAnalysts),
       });
     }
     return created;
@@ -326,7 +326,7 @@ export default function App() {
     const updatedApp = GrantStore.getApplications().find((a) => a.id === appId);
     const currentAnalysts = GrantStore.getAnalysts();
     if (updatedApp) {
-      void postGoogleChatEvent({
+      void postEmailEvent({
         event: 'new_assignment',
         reassigned: true,
         applicationId: updatedApp.id,
@@ -335,10 +335,10 @@ export default function App() {
         fundingRequested: updatedApp.market.fundingRequested,
         trlLevel: updatedApp.technology.trlLevel,
         crlLevel: updatedApp.technology.crlValidation?.crlLevel,
-        ...buildChatReviewerPayload(updatedApp, currentAnalysts),
+        ...buildEmailReviewerPayload(updatedApp, currentAnalysts),
       });
     }
-    showToast(`Reviewers assigned for ${appId}. Notification sent to Google Chat & Email Log.`);
+    showToast(`Reviewers assigned for ${appId}. Private assignment emails sent to analysts.`);
     setReviewingApp(null);
   };
 
@@ -352,18 +352,18 @@ export default function App() {
     const currentAnalysts = GrantStore.getAnalysts();
     if (updated) {
       const bothDone = Boolean(updated.reviewer1Vote && updated.reviewer2Vote);
-      const chatPayload = buildChatReviewerPayload(updated, currentAnalysts, !bothDone);
+      const emailPayload = buildEmailReviewerPayload(updated, currentAnalysts, !bothDone);
       if (!bothDone) {
-        if (chatPayload.reviewer1) {
-          delete chatPayload.reviewer1.overallVote;
-          delete chatPayload.reviewer1.justification;
+        if (emailPayload.reviewer1) {
+          delete emailPayload.reviewer1.overallVote;
+          delete emailPayload.reviewer1.justification;
         }
-        if (chatPayload.reviewer2) {
-          delete chatPayload.reviewer2.overallVote;
-          delete chatPayload.reviewer2.justification;
+        if (emailPayload.reviewer2) {
+          delete emailPayload.reviewer2.overallVote;
+          delete emailPayload.reviewer2.justification;
         }
       }
-      void postGoogleChatEvent({
+      void postEmailEvent({
         event: 'prescreening_outcome',
         applicationId: updated.id,
         companyName: updated.company.name,
@@ -373,25 +373,25 @@ export default function App() {
         crlLevel: updated.technology.crlValidation?.crlLevel,
         outcome: updated.prescreeningOutcome || 'pending',
         rejectionReason: updated.rejectionReason,
-        ...chatPayload,
+        ...emailPayload,
       });
     }
     if (updated?.prescreeningOutcome === 'shortlisted') {
-      showToast(`2 Shortlist votes recorded! ${appId} has been Shortlisted.`);
+      showToast(`2 Shortlist votes recorded! ${appId} Shortlisted & Coordinator notified.`);
     } else if (updated?.prescreeningOutcome === 'group_discussion') {
-      showToast(`Split vote (1-1) recorded for ${appId}. Flagged for Group Discussion.`);
+      showToast(`Split vote (1-1) recorded for ${appId}. Coordinator notified for Group Discussion.`);
     } else if (updated?.prescreeningOutcome === 'rejected') {
-      showToast(`2 Do not shortlist votes recorded. ${appId} marked Rejected & applicant emailed.`);
+      showToast(`2 Do not shortlist votes recorded. ${appId} marked Rejected (send applicant email manually when ready).`);
     } else {
-      showToast(`Vote submitted & sealed for ${appId}. Results unseal once the 2nd analyst votes.`);
+      showToast(`Vote submitted & sealed for ${appId}. Co-analyst emailed to complete 2/2.`);
     }
     setReviewingApp(null);
     setLockedReviewerSlot(null);
   };
 
-  const handlePingGoogleChat = async (app: GrantApplication) => {
+  const handleSendEmailReminder = async (app: GrantApplication) => {
     const currentAnalysts = GrantStore.getAnalysts();
-    const res = await postGoogleChatEvent({
+    const res = await postEmailEvent({
       event: 'reminder',
       applicationId: app.id,
       companyName: app.company.name,
@@ -399,38 +399,17 @@ export default function App() {
       fundingRequested: app.market.fundingRequested,
       trlLevel: app.technology.trlLevel,
       crlLevel: app.technology.crlValidation?.crlLevel,
-      ...buildChatReviewerPayload(app, currentAnalysts, true),
+      ...buildEmailReviewerPayload(app, currentAnalysts, true),
     });
 
     if (res.ok && !res.skipped) {
       const targets = res.deliveredTargets?.length ? ` (${res.deliveredTargets.join(', ')})` : '';
-      showToast(`Google Chat reminder sent for ${app.id}${targets}!`);
+      showToast(`Email reminder sent for ${app.id}${targets}!`);
     } else if (res.skipped) {
-      showToast('No private analyst webhook or GOOGLE_CHAT_WEBHOOK_URL is configured yet.');
+      showToast(res.error || 'No pending analyst email reminder needed or SMTP is not configured.');
     } else {
-      showToast(`Google Chat alert failed: ${res.error || 'Unknown error'}`);
+      showToast(`Email reminder failed: ${res.error || 'Unknown error'}`);
     }
-  };
-
-  const handleTestAnalystWebhook = async (
-    analyst: AnalystProfile
-  ): Promise<{ ok: boolean; error?: string }> => {
-    const res = await postGoogleChatEvent({
-      event: 'test_analyst',
-      applicationId: 'TEST-PING',
-      companyName: 'MRANTI Private Space Check',
-      reviewer1: {
-        id: analyst.id,
-        name: analyst.name,
-        email: analyst.email,
-        webhookUrl: analyst.googleChatWebhookUrl,
-      },
-    });
-    if (res.ok) {
-      showToast(`Private test alert sent to ${analyst.name}'s Google Chat Space!`);
-      return { ok: true };
-    }
-    return { ok: false, error: res.error || 'Failed to send test alert.' };
   };
 
   const handleAssignAnalyst = (appId: string, analystId: string) => {
@@ -443,7 +422,6 @@ export default function App() {
     name: string;
     email: string;
     specialization?: string;
-    googleChatWebhookUrl?: string;
   }) => {
     const res = await GrantStore.createAnalyst(input);
     setAnalysts(res.analysts);
@@ -464,7 +442,6 @@ export default function App() {
       email: string;
       specialization?: string;
       isActive?: boolean;
-      googleChatWebhookUrl?: string;
     }
   ) => {
     const res = await GrantStore.updateAnalyst(id, updates);
@@ -516,10 +493,27 @@ export default function App() {
     return created;
   };
 
-  const handleDispatchEmail = (emailData: any) => {
+  const handleDispatchEmail = async (emailData: any): Promise<{ ok: boolean; error?: string }> => {
+    const res = await postEmailEvent({
+      event: 'manual_rejection',
+      applicationId: emailData.applicationId,
+      companyName: emailData.companyName,
+      recipientEmail: emailData.recipientEmail,
+      recipientName: emailData.recipientName,
+      subject: emailData.subject,
+      body: emailData.body,
+    });
+
+    if (!res.ok) {
+      const errMsg = res.error || 'Failed to send rejection email via SMTP.';
+      showToast(`Email failed: ${errMsg}`);
+      return { ok: false, error: errMsg };
+    }
+
     GrantStore.dispatchEmail(emailData);
     reloadData();
-    showToast(`Notification email successfully delivered.`);
+    showToast(`Rejection email delivered to ${emailData.recipientEmail}.`);
+    return { ok: true };
   };
 
   const handleResetData = () => {
@@ -755,7 +749,7 @@ export default function App() {
               }}
               onAssignAnalyst={handleAssignAnalyst}
               onUpdateStatus={handleUpdateStatus}
-              onPingGoogleChat={handlePingGoogleChat}
+              onSendEmailReminder={handleSendEmailReminder}
               onOpenEmailCenterWithRecipient={(app) => {
                 setPreselectedEmailApp(app);
                 setActiveTab('email');
@@ -787,10 +781,6 @@ export default function App() {
               onToggleAnalystStatus={handleToggleAnalystStatus}
               onSyncAnalysts={handleSyncAnalysts}
               onOpenDbModal={() => setShowDbModal(true)}
-              isCoordinatorUnlocked={isCoordinatorUnlocked}
-              onUnlockCoordinator={handleUnlockCoordinator}
-              onLockCoordinator={handleLockCoordinator}
-              onTestAnalystWebhook={handleTestAnalystWebhook}
               lang={lang}
             />
           )}

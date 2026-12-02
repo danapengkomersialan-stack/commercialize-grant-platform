@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { handleJotformWebhookNodeRequest } from './server/jotformWebhookHandler.ts';
 import { handleApplicationsAdminRequest } from './server/applicationsAdminHandler.ts';
-import { handleNotifyChatRequest } from './server/notifyChatHandler.ts';
+import { handleSendEmailRequest } from './server/sendEmailHandler.ts';
 import { handleCoordinatorAuthRequest } from './server/coordinatorAuthHandler.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -37,8 +37,8 @@ async function startServer() {
     await handleApplicationsAdminRequest(req, res);
   });
 
-  app.all('/api/notify-chat', async (req, res) => {
-    await handleNotifyChatRequest(req, res);
+  app.all('/api/send-email', async (req, res) => {
+    await handleSendEmailRequest(req, res);
   });
 
   app.all('/api/coordinator-auth', async (req, res) => {

@@ -38,7 +38,6 @@ import {
   generateReviewerToken,
   type ReviewTokenPair,
 } from './reviewTokens';
-import { validateGoogleChatWebhookUrl } from './googleChatWebhook';
 
 const STORAGE_KEYS = {
   APPLICATIONS: 'crg_grant_applications_v1',
@@ -616,33 +615,11 @@ export class GrantStore {
       return { analysts: localList, syncedFromDb: false };
     }
 
-    const mergeLocalWebhooks = (rows: AnalystProfile[]): AnalystProfile[] =>
-      rows.map((row) => {
-        if (row.googleChatWebhookUrl) return row;
-        const localMatch = localList.find(
-          (l) => l.id === row.id || l.email.toLowerCase() === row.email.toLowerCase()
-        );
-        return localMatch?.googleChatWebhookUrl
-          ? { ...row, googleChatWebhookUrl: localMatch.googleChatWebhookUrl }
-          : row;
-      });
-
     try {
-      let supportsWebhookCol = true;
-      let { data, error } = await client
+      const { data, error } = await client
         .from('analysts')
-        .select('id, name, email, specialization, active_cases_count, is_active, google_chat_webhook_url, created_at')
+        .select('id, name, email, specialization, active_cases_count, is_active, created_at')
         .order('created_at', { ascending: true });
-
-      if (error && error.message.toLowerCase().includes('google_chat_webhook_url')) {
-        supportsWebhookCol = false;
-        const fallback = await client
-          .from('analysts')
-          .select('id, name, email, specialization, active_cases_count, is_active, created_at')
-          .order('created_at', { ascending: true });
-        data = fallback.data as any;
-        error = fallback.error;
-      }
 
       if (error) {
         return { analysts: localList, syncedFromDb: false, error: error.message };
@@ -656,12 +633,10 @@ export class GrantStore {
           specialization: row.specialization || 'Commercial & Technical Due Diligence',
           activeCasesCount: Number(row.active_cases_count || 0),
           isActive: row.is_active !== false,
-          googleChatWebhookUrl: row.google_chat_webhook_url || undefined,
           createdAt: row.created_at,
         }));
-        const finalMapped = supportsWebhookCol ? mapped : mergeLocalWebhooks(mapped);
-        this.saveAnalysts(finalMapped);
-        return { analysts: finalMapped, syncedFromDb: true };
+        this.saveAnalysts(mapped);
+        return { analysts: mapped, syncedFromDb: true };
       }
 
       // If Supabase table exists and is empty, seed local analysts into it
@@ -672,7 +647,6 @@ export class GrantStore {
         specialization: a.specialization,
         active_cases_count: a.activeCasesCount || 0,
         is_active: a.isActive !== false,
-        ...(supportsWebhookCol ? { google_chat_webhook_url: a.googleChatWebhookUrl || null } : {}),
       }));
       const { error: upsertErr } = await client
         .from('analysts')
@@ -696,7 +670,6 @@ export class GrantStore {
     name: string;
     email: string;
     specialization?: string;
-    googleChatWebhookUrl?: string;
   }): Promise<{
     analyst?: AnalystProfile;
     analysts: AnalystProfile[];
@@ -707,18 +680,10 @@ export class GrantStore {
     const cleanEmail = input.email.trim().toLowerCase();
     const cleanSpec =
       (input.specialization || '').trim() || 'Commercial & Technical Due Diligence';
-    const webhookCheck = validateGoogleChatWebhookUrl(input.googleChatWebhookUrl);
 
     const current = this.getAnalysts();
     if (!cleanName || !cleanEmail) {
       return { analysts: current, syncedToSupabase: false, error: 'Name and email are required.' };
-    }
-    if (!webhookCheck.valid) {
-      return {
-        analysts: current,
-        syncedToSupabase: false,
-        error: webhookCheck.error || 'Invalid Google Chat webhook URL.',
-      };
     }
     if (current.some((a) => a.email.toLowerCase() === cleanEmail)) {
       return {
@@ -735,7 +700,6 @@ export class GrantStore {
       specialization: cleanSpec,
       activeCasesCount: 0,
       isActive: true,
-      googleChatWebhookUrl: webhookCheck.normalized,
       createdAt: new Date().toISOString(),
     };
 
@@ -746,31 +710,14 @@ export class GrantStore {
       const client = getSupabaseClient();
       if (client) {
         try {
-          const baseRow = {
+          const { error } = await client.from('analysts').insert({
             id: newAnalyst.id,
             name: newAnalyst.name,
             email: newAnalyst.email,
             specialization: newAnalyst.specialization,
             active_cases_count: 0,
             is_active: true,
-          };
-          const { error } = await client.from('analysts').insert({
-            ...baseRow,
-            google_chat_webhook_url: newAnalyst.googleChatWebhookUrl || null,
           });
-          if (error && error.message.toLowerCase().includes('google_chat_webhook_url')) {
-            const fallback = await client.from('analysts').insert(baseRow);
-            if (!fallback.error) {
-              return {
-                analyst: newAnalyst,
-                analysts: updated,
-                syncedToSupabase: true,
-                error: newAnalyst.googleChatWebhookUrl
-                  ? 'Saved analyst to Supabase & webhook locally. Run Safe Upgrade Migration in SQL / DB Setup so private webhook URLs sync across devices.'
-                  : undefined,
-              };
-            }
-          }
           if (error) {
             return {
               analyst: newAnalyst,
@@ -801,7 +748,6 @@ export class GrantStore {
       email: string;
       specialization?: string;
       isActive?: boolean;
-      googleChatWebhookUrl?: string;
     }
   ): Promise<{
     analyst?: AnalystProfile;
@@ -830,19 +776,6 @@ export class GrantStore {
       };
     }
 
-    let nextWebhookUrl = existing.googleChatWebhookUrl;
-    if (updates.googleChatWebhookUrl !== undefined) {
-      const webhookCheck = validateGoogleChatWebhookUrl(updates.googleChatWebhookUrl);
-      if (!webhookCheck.valid) {
-        return {
-          analysts: current,
-          syncedToSupabase: false,
-          error: webhookCheck.error || 'Invalid Google Chat webhook URL.',
-        };
-      }
-      nextWebhookUrl = webhookCheck.normalized;
-    }
-
     const nextActive = updates.isActive !== undefined ? updates.isActive : existing.isActive !== false;
     const updatedAnalyst: AnalystProfile = {
       ...existing,
@@ -850,7 +783,6 @@ export class GrantStore {
       email: cleanEmail,
       specialization: cleanSpec,
       isActive: nextActive,
-      googleChatWebhookUrl: nextWebhookUrl,
     };
 
     const updatedList = current.map((a) => (a.id === id ? updatedAnalyst : a));
@@ -879,32 +811,15 @@ export class GrantStore {
       const client = getSupabaseClient();
       if (client) {
         try {
-          const baseUpdate = {
-            name: updatedAnalyst.name,
-            email: updatedAnalyst.email,
-            specialization: updatedAnalyst.specialization,
-            is_active: updatedAnalyst.isActive,
-          };
           const { error } = await client
             .from('analysts')
             .update({
-              ...baseUpdate,
-              google_chat_webhook_url: updatedAnalyst.googleChatWebhookUrl || null,
+              name: updatedAnalyst.name,
+              email: updatedAnalyst.email,
+              specialization: updatedAnalyst.specialization,
+              is_active: updatedAnalyst.isActive,
             })
             .eq('id', id);
-          if (error && error.message.toLowerCase().includes('google_chat_webhook_url')) {
-            const fallback = await client.from('analysts').update(baseUpdate).eq('id', id);
-            if (!fallback.error) {
-              return {
-                analyst: updatedAnalyst,
-                analysts: updatedList,
-                syncedToSupabase: true,
-                error: updatedAnalyst.googleChatWebhookUrl
-                  ? 'Saved locally & updated profile in Supabase. Run Safe Upgrade Migration in SQL / DB Setup so private webhook URLs sync across devices.'
-                  : undefined,
-              };
-            }
-          }
           if (error) {
             return {
               analyst: updatedAnalyst,
@@ -1057,19 +972,7 @@ export class GrantStore {
     this.saveApplications(updated);
     void this.syncApplicationToSupabase(newApp);
 
-    // Auto dispatch confirmation email to applicant
-    this.dispatchEmail({
-      applicationId: newId,
-      companyName: newApp.company.name,
-      recipientEmail: newApp.applicant.email,
-      recipientName: newApp.applicant.fullName,
-      recipientRole: 'applicant',
-      subject: `Commercialize Grant Application Received: ${newApp.company.name} [${newId}]`,
-      body: `Dear ${newApp.applicant.fullName},\n\nWe confirm receipt of your application for the Commercialize Grant (Dana Pengkomersialan) on behalf of ${newApp.company.name}.\n\nApplication ID: ${newId}\nProduct/Service: ${newApp.technology.productName}\nFunding Requested: RM ${newApp.market.fundingRequested.toLocaleString()}\n\nNext Steps:\n1. Secretariat Completeness Check (1-3 working days)\n2. Independent Two-Analyst Prescreening (Sections A–F)\n3. Prescreening Decision & Due Diligence Shortlisting\n\nYou can track the progress using your Application ID in the Grant Portal.\n\nBest regards,\nGrant Secretariat Desk`,
-      templateType: 'SUBMISSION_CONFIRMATION',
-    });
-
-    // Notify the two evenly auto-assigned Form 1 reviewers (analysts)
+    // Notify the two evenly auto-assigned Form 1 reviewers (analysts) — never auto-email applicant
     const r1 = resolveReviewerIdentity(assignedReviewers[0], analysts);
     const r2 = resolveReviewerIdentity(assignedReviewers[1], analysts);
 
@@ -1247,18 +1150,6 @@ export class GrantStore {
       const currentAnalysts = this.getAnalysts();
       const r1Info = resolveReviewerIdentity(app.assignedReviewers?.[0], currentAnalysts);
       const r2Info = resolveReviewerIdentity(app.assignedReviewers?.[1], currentAnalysts);
-
-      this.dispatchEmail({
-        applicationId: app.id,
-        companyName: app.company.name,
-        recipientEmail: app.applicant.email,
-        recipientName: app.applicant.fullName,
-        recipientRole: 'applicant',
-        subject: `Grant Application Shortlisted: ${app.company.name} [${app.id}]`,
-        body: `Dear ${app.applicant.fullName},\n\nWe are pleased to inform you that following independent prescreening across Sections A–F by two MRANTI analysts, your proposal "${app.technology.productName}" received unanimous support (2 Shortlist votes) and has been Shortlisted for Stage 2 due diligence.\n\nWarm regards,\nCommercialization Grant Secretariat`,
-        templateType: 'APPLICANT_SHORTLISTED',
-      });
-
       const alertRecipient = r1Info || r2Info;
       if (alertRecipient) {
         this.dispatchEmail({
@@ -1286,32 +1177,21 @@ export class GrantStore {
       this.dispatchEmail({
         applicationId: app.id,
         companyName: app.company.name,
-        recipientEmail: 'deliberation@mranti.my',
-        recipientName: 'Team Deliberation Panel',
+        recipientEmail: 'danapengkomersialan@mranti.my',
+        recipientName: 'Grant Coordinator',
         recipientRole: 'committee',
         subject: `[Split Vote - Discuss in Group] ${app.company.name} [${app.id}]`,
         body: `Team Deliberation Alert,\n\nApplication ${app.id} (${app.company.name} - "${app.technology.productName}") received a split prescreening vote (1 Shortlist + 1 Do not shortlist) and has been flagged for group discussion.\n\nBoth Reasons:\n- ${reason1}\n- ${reason2}\n\nPlease schedule team deliberation to determine whether the applicant is invited to interview.\n\nGrant Operations Desk`,
         templateType: 'CLARIFICATION_REQUIRED',
       });
     } else {
-      // 2 Do not shortlist votes -> Rejected
+      // 2 Do not shortlist votes -> Rejected (applicant email is manual send only)
       updates.status = 'rejected';
       const firstLine = (v1?.justification || v2?.justification || 'Application did not meet minimum prescreening requirements across Sections A–F.')
         .replace(/\s+/g, ' ')
         .trim();
       const oneLineReason = firstLine.length > 180 ? `${firstLine.slice(0, 177)}...` : firstLine;
       updates.rejectionReason = oneLineReason;
-
-      this.dispatchEmail({
-        applicationId: app.id,
-        companyName: app.company.name,
-        recipientEmail: app.applicant.email,
-        recipientName: app.applicant.fullName,
-        recipientRole: 'applicant',
-        subject: `Commercialize Grant Prescreening Outcome: ${app.company.name} [${app.id}]`,
-        body: `Dear ${app.applicant.fullName},\n\nThank you for submitting your application "${app.technology.productName}" (${app.id}) for the Commercialize Grant (Dana Pengkomersialan).\n\nFollowing independent prescreening across Sections A–F by two analysts (2 Do not shortlist votes), we regret to inform you that your application has not been shortlisted at this stage.\n\nPrescreening decision reason: ${oneLineReason}\n\nWe encourage you to address the above area and welcome future submissions.\n\nWarm regards,\nCommercialization Grant Secretariat`,
-        templateType: 'APPLICATION_REJECTED',
-      });
     }
 
     return this.updateApplication(appId, updates);
@@ -1359,17 +1239,6 @@ export class GrantStore {
           analystNotes: existingApp.analystNotes
             ? `${existingApp.analystNotes}\n[${new Date().toLocaleDateString()}] Form 2 Received: Market traction & future plans submitted.`
             : `[${new Date().toLocaleDateString()}] Form 2 Received: Market traction & future plans submitted.`,
-        });
-
-        this.dispatchEmail({
-          applicationId: existingApp.id,
-          companyName: existingApp.company.name,
-          recipientEmail: 'analyst@mranti.my',
-          recipientName: existingApp.assignedAnalystName || 'Lead Grant Analyst',
-          recipientRole: 'analyst',
-          subject: `Stage 2 Due Diligence Form Submitted: ${existingApp.company.name} [${existingApp.id}]`,
-          body: `Dear ${existingApp.assignedAnalystName || 'Lead Grant Analyst'},\n\nThe applicant for ${existingApp.company.name} (${existingApp.id}) has successfully completed and submitted Form 2 (Supplementary Due Diligence).\n\nKey Information Captured in Form 2:\n- Commercial Market Traction: ${rawAnswers.market_traction_summary || 'Submitted with verified metrics'}\n- 3-Year Future Revenue Target: ${rawAnswers.future_plan_summary || 'Detailed expansion roadmap provided'}\n- Supplementary Attachments: ${newDocs.length > 0 ? newDocs.map((d) => d.name).join(', ') : 'Direct upload attachments'}\n\nThe dossier has been automatically updated and linked to their primary Form 1 record.\n\nCommercialize Grant Operations Desk`,
-          templateType: 'SHORTLIST_ANALYST_ALERT',
         });
 
         return updated || existingApp;

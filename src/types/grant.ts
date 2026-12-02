@@ -293,6 +293,5 @@ export interface AnalystProfile {
   specialization: string;
   activeCasesCount: number;
   isActive: boolean;
-  googleChatWebhookUrl?: string;
   createdAt?: string;
 }

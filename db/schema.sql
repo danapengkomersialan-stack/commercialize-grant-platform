@@ -143,7 +143,6 @@ CREATE TABLE IF NOT EXISTS analysts (
     specialization VARCHAR(255) DEFAULT 'Commercial & Technical Due Diligence',
     active_cases_count INTEGER DEFAULT 0 NOT NULL,
     is_active BOOLEAN DEFAULT TRUE NOT NULL,
-    google_chat_webhook_url TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
@@ -243,7 +242,6 @@ BEGIN
 END $$;
 
 ALTER TABLE analysts ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE NOT NULL;
-ALTER TABLE analysts ADD COLUMN IF NOT EXISTS google_chat_webhook_url TEXT;
 
 -- Seed 6 MRANTI Analysts safely
 INSERT INTO analysts (id, name, email, specialization, active_cases_count)

@@ -4,10 +4,6 @@ import { GrantStore } from '../../services/grantStore';
 import { isSupabaseConfigured } from '../../services/supabase';
 import { AppLanguage, UI_COPY } from '../../constants/i18n';
 import {
-  getGoogleChatSpaceCode,
-  validateGoogleChatWebhookUrl,
-} from '../../services/googleChatWebhook';
-import {
   Users,
   UserPlus,
   UserX,
@@ -17,11 +13,7 @@ import {
   Database,
   X,
   Check,
-  Lock,
-  Unlock,
-  MessageSquare,
-  Send,
-  ShieldCheck,
+  Mail,
 } from 'lucide-react';
 
 interface AnalystDirectoryProps {
@@ -31,7 +23,6 @@ interface AnalystDirectoryProps {
     name: string;
     email: string;
     specialization?: string;
-    googleChatWebhookUrl?: string;
   }) => Promise<{
     analyst?: AnalystProfile;
     analysts: AnalystProfile[];
@@ -45,7 +36,6 @@ interface AnalystDirectoryProps {
       email: string;
       specialization?: string;
       isActive?: boolean;
-      googleChatWebhookUrl?: string;
     }
   ) => Promise<{
     analyst?: AnalystProfile;
@@ -68,10 +58,6 @@ interface AnalystDirectoryProps {
     error?: string;
   }>;
   onOpenDbModal: () => void;
-  isCoordinatorUnlocked?: boolean;
-  onUnlockCoordinator?: (passcode: string) => Promise<{ ok: boolean; error?: string }>;
-  onLockCoordinator?: () => void;
-  onTestAnalystWebhook?: (analyst: AnalystProfile) => Promise<{ ok: boolean; error?: string }>;
   lang?: AppLanguage;
 }
 
@@ -83,10 +69,6 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
   onToggleAnalystStatus,
   onSyncAnalysts,
   onOpenDbModal,
-  isCoordinatorUnlocked = false,
-  onUnlockCoordinator,
-  onLockCoordinator,
-  onTestAnalystWebhook,
   lang = 'en',
 }) => {
   const t = UI_COPY[lang].crm.analysts;
@@ -95,15 +77,8 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
   const [newAnalystName, setNewAnalystName] = useState('');
   const [newAnalystEmail, setNewAnalystEmail] = useState('');
   const [newAnalystSpec, setNewAnalystSpec] = useState('');
-  const [newAnalystWebhook, setNewAnalystWebhook] = useState('');
   const [analystSaving, setAnalystSaving] = useState(false);
   const [analystSyncing, setAnalystSyncing] = useState(false);
-
-  // Coordinator passcode unlock state
-  const [showPasscodeBox, setShowPasscodeBox] = useState(false);
-  const [passcodeInput, setPasscodeInput] = useState('');
-  const [passcodeError, setPasscodeError] = useState<string | null>(null);
-  const [unlocking, setUnlocking] = useState(false);
 
   // Filter & feedback state
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
@@ -112,24 +87,18 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
     message: string;
   } | null>(null);
   const [confirmDeactivateId, setConfirmDeactivateId] = useState<string | null>(null);
-  const [testingAnalystId, setTestingAnalystId] = useState<string | null>(null);
 
   // Edit Analyst modal state
   const [editingAnalyst, setEditingAnalyst] = useState<AnalystProfile | null>(null);
   const [editName, setEditName] = useState('');
   const [editEmail, setEditEmail] = useState('');
   const [editSpec, setEditSpec] = useState('');
-  const [editWebhook, setEditWebhook] = useState('');
   const [editIsActive, setEditIsActive] = useState<boolean>(true);
   const [editSaving, setEditSaving] = useState(false);
-  const [editTesting, setEditTesting] = useState(false);
 
   const activeAnalysts = analysts.filter((a) => a.isActive !== false);
   const activeCount = activeAnalysts.length;
   const inactiveCount = analysts.length - activeCount;
-  const connectedPrivateCount = activeAnalysts.filter((a) =>
-    Boolean(getGoogleChatSpaceCode(a.googleChatWebhookUrl))
-  ).length;
 
   const filteredAnalysts = analysts.filter((a) => {
     const active = a.isActive !== false;
@@ -137,27 +106,6 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
     if (statusFilter === 'inactive') return !active;
     return true;
   });
-
-  const handlePasscodeSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!onUnlockCoordinator) return;
-    setPasscodeError(null);
-    setUnlocking(true);
-    try {
-      const res = await onUnlockCoordinator(passcodeInput);
-      if (res.ok) {
-        setPasscodeInput('');
-        setShowPasscodeBox(false);
-        if (editingAnalyst) {
-          setEditWebhook(editingAnalyst.googleChatWebhookUrl || '');
-        }
-      } else {
-        setPasscodeError(res.error || 'Incorrect coordinator passcode.');
-      }
-    } finally {
-      setUnlocking(false);
-    }
-  };
 
   const handleCreateAnalystSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -170,24 +118,12 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
       return;
     }
 
-    if (isCoordinatorUnlocked && newAnalystWebhook.trim()) {
-      const check = validateGoogleChatWebhookUrl(newAnalystWebhook);
-      if (!check.valid) {
-        setAnalystFeedback({
-          type: 'error',
-          message: check.error || 'Invalid Google Chat webhook URL.',
-        });
-        return;
-      }
-    }
-
     setAnalystSaving(true);
     try {
       const res = await onAddAnalyst({
         name: newAnalystName,
         email: newAnalystEmail,
         specialization: newAnalystSpec,
-        googleChatWebhookUrl: isCoordinatorUnlocked ? newAnalystWebhook : undefined,
       });
 
       if (!res.analyst && res.error) {
@@ -198,7 +134,6 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
       setNewAnalystName('');
       setNewAnalystEmail('');
       setNewAnalystSpec('');
-      setNewAnalystWebhook('');
 
       if (res.syncedToSupabase && !res.error) {
         setAnalystFeedback({
@@ -227,7 +162,6 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
     setEditName(analyst.name);
     setEditEmail(analyst.email);
     setEditSpec(analyst.specialization || '');
-    setEditWebhook(analyst.googleChatWebhookUrl || '');
     setEditIsActive(analyst.isActive !== false);
   };
 
@@ -244,17 +178,6 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
       return;
     }
 
-    if (isCoordinatorUnlocked && editWebhook.trim()) {
-      const check = validateGoogleChatWebhookUrl(editWebhook);
-      if (!check.valid) {
-        setAnalystFeedback({
-          type: 'error',
-          message: check.error || 'Invalid Google Chat webhook URL.',
-        });
-        return;
-      }
-    }
-
     setEditSaving(true);
     try {
       const res = await onUpdateAnalyst(editingAnalyst.id, {
@@ -262,7 +185,6 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
         email: editEmail,
         specialization: editSpec,
         isActive: editIsActive,
-        ...(isCoordinatorUnlocked ? { googleChatWebhookUrl: editWebhook.trim() } : {}),
       });
 
       if (res.error && !res.analyst) {
@@ -283,48 +205,6 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
       }
     } finally {
       setEditSaving(false);
-    }
-  };
-
-  const handleTestPrivatePing = async (
-    analyst: AnalystProfile,
-    overrideWebhook?: string,
-    fromModal = false
-  ) => {
-    if (!onTestAnalystWebhook) return;
-    const candidateUrl = overrideWebhook !== undefined ? overrideWebhook : analyst.googleChatWebhookUrl;
-    const check = validateGoogleChatWebhookUrl(candidateUrl);
-    if (!check.valid || !check.normalized) {
-      setAnalystFeedback({
-        type: 'error',
-        message:
-          check.error || 'Please paste a valid Google Chat webhook URL first before testing.',
-      });
-      return;
-    }
-
-    if (fromModal) setEditTesting(true);
-    else setTestingAnalystId(analyst.id);
-
-    try {
-      const res = await onTestAnalystWebhook({
-        ...analyst,
-        googleChatWebhookUrl: check.normalized,
-      });
-      if (res.ok) {
-        setAnalystFeedback({
-          type: 'success',
-          message: `Test alert sent directly to ${analyst.name}'s private Google Chat Space!`,
-        });
-      } else {
-        setAnalystFeedback({
-          type: 'error',
-          message: res.error || `Failed to ping ${analyst.name}'s Google Chat Space.`,
-        });
-      }
-    } finally {
-      if (fromModal) setEditTesting(false);
-      else setTestingAnalystId(null);
     }
   };
 
@@ -385,43 +265,12 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span
-            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border flex items-center gap-1.5 ${
-              connectedPrivateCount === activeCount && activeCount > 0
-                ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                : 'bg-sky-50 text-sky-800 border-sky-200'
-            }`}
-            title="Active analysts with a private Google Chat Space webhook configured"
+            className="px-2.5 py-1 rounded-md text-[11px] font-semibold border bg-sky-50 text-sky-800 border-sky-200 flex items-center gap-1.5"
+            title="Private assignment & blind-review links are emailed directly to each analyst's work email"
           >
-            <MessageSquare className="w-3.5 h-3.5" />
-            Private Alerts: {connectedPrivateCount}/{activeCount} Active
+            <Mail className="w-3.5 h-3.5" />
+            Private Email Alerts: {activeCount} Active
           </span>
-
-          {onUnlockCoordinator && (
-            isCoordinatorUnlocked ? (
-              <button
-                type="button"
-                onClick={onLockCoordinator}
-                className="px-2.5 py-1 rounded-md text-[11px] font-semibold border bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100 flex items-center gap-1.5 transition-colors"
-                title="Coordinator mode unlocked — click to lock private webhook editing"
-              >
-                <Unlock className="w-3.5 h-3.5" />
-                <span>Coordinator Unlocked</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setShowPasscodeBox((prev) => !prev);
-                  setPasscodeError(null);
-                }}
-                className="px-2.5 py-1 rounded-md text-[11px] font-semibold border bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100 flex items-center gap-1.5 transition-colors"
-                title="Unlock with Coordinator Passcode to add or edit private Google Chat links"
-              >
-                <Lock className="w-3.5 h-3.5" />
-                <span>Unlock Coordinator (Add Space Links)</span>
-              </button>
-            )
-          )}
 
           <span
             className={`px-2.5 py-1 rounded-md text-[11px] font-semibold border flex items-center gap-1.5 ${
@@ -451,49 +300,6 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
           </button>
         </div>
       </div>
-
-      {/* Inline Coordinator Passcode Unlock Box */}
-      {!isCoordinatorUnlocked && showPasscodeBox && onUnlockCoordinator && (
-        <form
-          onSubmit={handlePasscodeSubmit}
-          className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs"
-        >
-          <div className="flex items-center gap-2 text-amber-950">
-            <ShieldCheck className="w-4 h-4 text-amber-700 shrink-0" />
-            <div>
-              <span className="font-bold">Coordinator Verification Required:</span>{' '}
-              Enter your passcode to add, edit, or test private analyst Google Chat webhook links.
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <input
-              type="password"
-              value={passcodeInput}
-              onChange={(e) => setPasscodeInput(e.target.value)}
-              placeholder="Coordinator passcode"
-              className="border border-amber-300 bg-white rounded-lg px-3 py-1.5 text-xs font-mono focus:outline-none focus:ring-1 focus:ring-amber-500"
-              autoFocus
-            />
-            <button
-              type="submit"
-              disabled={unlocking || !passcodeInput.trim()}
-              className="px-3 py-1.5 bg-amber-700 hover:bg-amber-800 text-white font-semibold rounded-lg disabled:opacity-50"
-            >
-              {unlocking ? 'Verifying...' : 'Unlock'}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowPasscodeBox(false)}
-              className="px-2.5 py-1.5 text-amber-800 hover:bg-amber-100 rounded-lg font-medium"
-            >
-              Cancel
-            </button>
-          </div>
-          {passcodeError && (
-            <div className="w-full text-rose-700 font-semibold">{passcodeError}</div>
-          )}
-        </form>
-      )}
 
       {analystFeedback && (
         <div
@@ -551,6 +357,9 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
                 placeholder={t.emailPlaceholder}
                 className="w-full border border-slate-200 rounded-lg px-3 py-2 font-mono focus:outline-none focus:ring-1 focus:ring-sky-500"
               />
+              <p className="text-[10px] text-slate-500 mt-1">
+                Private blind-review links &amp; assignment alerts are emailed directly to this address.
+              </p>
             </div>
 
             <div>
@@ -564,35 +373,6 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
                 placeholder={t.specPlaceholder}
                 className="w-full border border-slate-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-1 focus:ring-sky-500"
               />
-            </div>
-
-            <div>
-              <label className="font-semibold text-slate-700 flex items-center justify-between mb-1">
-                <span>{t.webhookLabel}</span>
-                {!isCoordinatorUnlocked && (
-                  <span className="text-[10px] text-amber-700 font-medium inline-flex items-center gap-0.5">
-                    <Lock className="w-3 h-3" /> Coordinator Only
-                  </span>
-                )}
-              </label>
-              {isCoordinatorUnlocked ? (
-                <>
-                  <input
-                    type="password"
-                    value={newAnalystWebhook}
-                    onChange={(e) => setNewAnalystWebhook(e.target.value)}
-                    placeholder={t.webhookPlaceholder}
-                    className="w-full border border-slate-200 rounded-lg px-3 py-2 font-mono text-[11px] focus:outline-none focus:ring-1 focus:ring-sky-500"
-                  />
-                  <p className="text-[10px] text-slate-500 mt-1">
-                    Optional. Paste the analyst&apos;s private Space webhook so assignments &amp; sealed links go only to them.
-                  </p>
-                </>
-              ) : (
-                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] text-slate-500">
-                  Unlock Coordinator mode above to attach a private Google Chat Space link.
-                </div>
-              )}
             </div>
 
             <button
@@ -614,7 +394,7 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
                 MRANTI Analysts ({activeCount} {t.activeStatus} · {inactiveCount} {t.inactiveStatus})
               </span>
               <span className="text-[11px] text-slate-500 font-mono block mt-0.5">
-                Auto-distributes Form 1 reviews (R1 &ne; R2) and routes private blind links per analyst Space
+                Auto-distributes Form 1 reviews (R1 &ne; R2) and sends private blind-review links via email
               </span>
             </div>
 
@@ -655,7 +435,6 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
                 <tr>
                   <th className="p-3">{t.nameLabel}</th>
                   <th className="p-3">{t.emailLabel}</th>
-                  <th className="p-3 text-center">{t.privateChatLabel}</th>
                   <th className="p-3 text-center">{t.statusLabel}</th>
                   <th className="p-3 text-center">{t.assignedCases}</th>
                   <th className="p-3 text-right">{t.actions}</th>
@@ -664,14 +443,13 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
               <tbody className="divide-y divide-slate-100">
                 {filteredAnalysts.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-6 text-center text-slate-400">
+                    <td colSpan={5} className="p-6 text-center text-slate-400">
                       {t.empty}
                     </td>
                   </tr>
                 ) : (
                   filteredAnalysts.map((analyst) => {
                     const isActive = analyst.isActive !== false;
-                    const spaceCode = getGoogleChatSpaceCode(analyst.googleChatWebhookUrl);
                     const form1ReviewsCount = applications.filter(
                       (app) =>
                         app.assignedReviewers?.[0] === analyst.id ||
@@ -702,42 +480,11 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
                           <div className={isActive ? 'text-slate-900' : 'text-slate-500'}>
                             {analyst.name}
                           </div>
-                          <div className="text-[10px] font-normal text-slate-500 truncate max-w-[190px]">
+                          <div className="text-[10px] font-normal text-slate-500 truncate max-w-[210px]">
                             {analyst.specialization}
                           </div>
                         </td>
                         <td className="p-3 font-mono text-sky-700">{analyst.email}</td>
-                        <td className="p-3 text-center">
-                          {spaceCode ? (
-                            <div className="inline-flex items-center gap-1">
-                              <span
-                                className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1"
-                                title={`Private Google Chat Space connected (Space: ${spaceCode})`}
-                              >
-                                <Lock className="w-3 h-3" />
-                                <span>{t.chatConnected}</span>
-                              </span>
-                              {isCoordinatorUnlocked && onTestAnalystWebhook && (
-                                <button
-                                  type="button"
-                                  disabled={testingAnalystId === analyst.id}
-                                  onClick={() => void handleTestPrivatePing(analyst)}
-                                  title="Send a test alert to this analyst's private Space"
-                                  className="p-1 text-emerald-700 hover:text-emerald-900 hover:bg-emerald-100 rounded border border-emerald-200 transition-colors disabled:opacity-50"
-                                >
-                                  <Send className="w-3 h-3" />
-                                </button>
-                              )}
-                            </div>
-                          ) : (
-                            <span
-                              className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200 inline-flex items-center gap-1"
-                              title="No personal webhook linked yet; assignments fall back to shared Space"
-                            >
-                              {t.chatSharedOnly}
-                            </span>
-                          )}
-                        </td>
                         <td className="p-3 text-center">
                           <span
                             className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border inline-flex items-center gap-1 ${
@@ -899,111 +646,6 @@ export const AnalystDirectory: React.FC<AnalystDirectoryProps> = ({
                   onChange={(e) => setEditSpec(e.target.value)}
                   className="w-full border border-slate-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-1 focus:ring-sky-500"
                 />
-              </div>
-
-              {/* Private Google Chat Space Webhook URL */}
-              <div>
-                <label className="font-semibold text-slate-700 flex items-center justify-between mb-1">
-                  <span className="flex items-center gap-1.5">
-                    <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>{t.webhookLabel}</span>
-                  </span>
-                  {getGoogleChatSpaceCode(
-                    isCoordinatorUnlocked ? editWebhook : editingAnalyst.googleChatWebhookUrl
-                  ) && (
-                    <span className="text-[10px] font-mono text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
-                      Space:{' '}
-                      {getGoogleChatSpaceCode(
-                        isCoordinatorUnlocked ? editWebhook : editingAnalyst.googleChatWebhookUrl
-                      )}
-                    </span>
-                  )}
-                </label>
-
-                {isCoordinatorUnlocked ? (
-                  <div className="space-y-2">
-                    <input
-                      type="text"
-                      value={editWebhook}
-                      onChange={(e) => setEditWebhook(e.target.value)}
-                      placeholder={t.webhookPlaceholder}
-                      className="w-full border border-slate-200 rounded-lg px-3 py-2 font-mono text-[11px] focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                    />
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] text-slate-500">
-                        Only this analyst receives their private assignments &amp; sealed links.
-                      </span>
-                      {onTestAnalystWebhook && (
-                        <button
-                          type="button"
-                          disabled={editTesting || !editWebhook.trim()}
-                          onClick={() =>
-                            void handleTestPrivatePing(
-                              {
-                                ...editingAnalyst,
-                                name: editName || editingAnalyst.name,
-                                email: editEmail || editingAnalyst.email,
-                              },
-                              editWebhook,
-                              true
-                            )
-                          }
-                          className="px-2.5 py-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 rounded-md font-semibold text-[11px] inline-flex items-center gap-1 shrink-0 disabled:opacity-50"
-                        >
-                          <Send className="w-3 h-3" />
-                          <span>{editTesting ? 'Sending...' : 'Test Ping'}</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 space-y-2">
-                    <div className="text-[11px] text-amber-900 flex items-center gap-1.5">
-                      <Lock className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                      <span>
-                        {editingAnalyst.googleChatWebhookUrl
-                          ? 'Private Space link is saved & hidden. Unlock Coordinator mode to edit or test.'
-                          : 'Unlock Coordinator mode to paste this analyst’s private Google Chat Space link.'}
-                      </span>
-                    </div>
-                    {onUnlockCoordinator && (
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="password"
-                          value={passcodeInput}
-                          onChange={(e) => setPasscodeInput(e.target.value)}
-                          placeholder="Passcode (123456)"
-                          className="flex-1 border border-amber-300 bg-white rounded-md px-2.5 py-1 text-[11px] font-mono focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          disabled={unlocking || !passcodeInput.trim()}
-                          onClick={async () => {
-                            setPasscodeError(null);
-                            setUnlocking(true);
-                            try {
-                              const res = await onUnlockCoordinator(passcodeInput);
-                              if (res.ok) {
-                                setPasscodeInput('');
-                                setEditWebhook(editingAnalyst.googleChatWebhookUrl || '');
-                              } else {
-                                setPasscodeError(res.error || 'Incorrect passcode.');
-                              }
-                            } finally {
-                              setUnlocking(false);
-                            }
-                          }}
-                          className="px-2.5 py-1 bg-amber-700 hover:bg-amber-800 text-white rounded-md font-semibold text-[11px] disabled:opacity-50"
-                        >
-                          {unlocking ? '...' : 'Unlock'}
-                        </button>
-                      </div>
-                    )}
-                    {passcodeError && (
-                      <div className="text-[11px] text-rose-700 font-semibold">{passcodeError}</div>
-                    )}
-                  </div>
-                )}
               </div>
 
               <div>

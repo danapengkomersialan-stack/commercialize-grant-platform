@@ -16,8 +16,8 @@ import {
   extractJotformRawAnswers,
   isJotformForm2Submission,
 } from '../src/services/jotformParser.ts';
-import { sendGoogleChatNotification } from './googleChatNotifier.ts';
-import { inferOriginFromRequest } from './notifyChatHandler.ts';
+import { sendNotificationEmailEvent } from './emailNotifier.ts';
+import { inferOriginFromRequest } from './sendEmailHandler.ts';
 import { createReviewTokenPair } from '../src/services/reviewTokens.ts';
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB cap
@@ -294,31 +294,6 @@ async function saveViaSupabaseClient(
         if (comp?.name) companyName = comp.name;
       }
 
-      await client.from('email_notifications').insert({
-        id: `email-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-        application_id: existing.id,
-        company_name: companyName,
-        recipient_email: 'analyst@mranti.my',
-        recipient_name: existing.assigned_analyst_name || 'Lead Grant Analyst',
-        recipient_role: 'analyst',
-        subject: `Stage 2 Due Diligence Form Submitted: ${companyName} [${existing.id}]`,
-        body: `Stage 2 Form 2 submission received via Jotform Webhook for Application ID ${existing.id}.`,
-        template_type: 'SHORTLIST_ANALYST_ALERT',
-        status: 'delivered',
-      });
-
-      try {
-        await sendGoogleChatNotification({
-          event: 'form2_received',
-          applicationId: existing.id,
-          companyName,
-          productName: existing.product_name || 'Grant Application',
-          appUrl: appBaseUrl,
-        });
-      } catch {
-        // Never fail Jotform webhook response if Google Chat is unavailable
-      }
-
       return {
         applicationId: existing.id,
         isForm2: true,
@@ -377,18 +352,10 @@ async function saveViaSupabaseClient(
   // Fetch active analysts & existing review workloads for even auto-assignment (Reviewer 1 !== Reviewer 2)
   let analystPool: AnalystProfile[] = DEFAULT_MRANTI_ANALYSTS;
   try {
-    let { data: analystRows, error: analystErr } = await client
+    const { data: analystRows, error: analystErr } = await client
       .from('analysts')
-      .select('id, name, email, specialization, active_cases_count, is_active, google_chat_webhook_url')
+      .select('id, name, email, specialization, active_cases_count, is_active')
       .order('id', { ascending: true });
-    if (analystErr && analystErr.message.toLowerCase().includes('google_chat_webhook_url')) {
-      const fallback = await client
-        .from('analysts')
-        .select('id, name, email, specialization, active_cases_count, is_active')
-        .order('id', { ascending: true });
-      analystRows = fallback.data as any;
-      analystErr = fallback.error;
-    }
     if (!analystErr && Array.isArray(analystRows) && analystRows.length > 0) {
       analystPool = analystRows.map((a: any) => ({
         id: a.id,
@@ -397,7 +364,6 @@ async function saveViaSupabaseClient(
         specialization: a.specialization || 'MRANTI Grant Analyst',
         activeCasesCount: Number(a.active_cases_count || 0),
         isActive: a.is_active !== false,
-        googleChatWebhookUrl: a.google_chat_webhook_url || undefined,
       }));
     }
   } catch {
@@ -503,20 +469,7 @@ async function saveViaSupabaseClient(
     const r1Obj = analystPool.find((a) => a.id === assignedReviewer1Id);
     const r2Obj = analystPool.find((a) => a.id === assignedReviewer2Id);
 
-    const notificationsToInsert = [
-      {
-        id: `email-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-        application_id: targetId,
-        company_name: form1.company.name,
-        recipient_email: form1.applicant.email,
-        recipient_name: form1.applicant.fullName,
-        recipient_role: 'applicant',
-        subject: `Commercialize Grant Application Received: ${form1.company.name} [${targetId}]`,
-        body: `Application ${targetId} received from Jotform 263282989040060 for ${form1.company.name}.`,
-        template_type: 'SUBMISSION_CONFIRMATION',
-        status: 'delivered',
-      },
-    ];
+    const notificationsToInsert: any[] = [];
 
     if (r1Obj) {
       notificationsToInsert.push({
@@ -526,8 +479,8 @@ async function saveViaSupabaseClient(
         recipient_email: r1Obj.email,
         recipient_name: r1Obj.name,
         recipient_role: 'reviewer',
-        subject: `[Auto-Assigned Form 1 Review] Reviewer 1: ${form1.company.name} (${targetId})`,
-        body: `Dear ${r1Obj.name}, you have been evenly assigned as Reviewer 1 for Form 1 review of ${targetId} (${form1.company.name}).`,
+        subject: `[Form 1 Review] Analyst 1 Assigned: ${form1.company.name} (${targetId})`,
+        body: `Hi ${r1Obj.name}, you have been auto-assigned as Analyst 1 for Form 1 blind prescreening of ${targetId} (${form1.company.name}).`,
         template_type: 'REVIEWER_ASSIGNMENT',
         status: 'delivered',
       });
@@ -541,17 +494,19 @@ async function saveViaSupabaseClient(
         recipient_email: r2Obj.email,
         recipient_name: r2Obj.name,
         recipient_role: 'reviewer',
-        subject: `[Auto-Assigned Form 1 Review] Reviewer 2: ${form1.company.name} (${targetId})`,
-        body: `Dear ${r2Obj.name}, you have been evenly assigned as Reviewer 2 for Form 1 review of ${targetId} (${form1.company.name}).`,
+        subject: `[Form 1 Review] Analyst 2 Assigned: ${form1.company.name} (${targetId})`,
+        body: `Hi ${r2Obj.name}, you have been auto-assigned as Analyst 2 for Form 1 blind prescreening of ${targetId} (${form1.company.name}).`,
         template_type: 'REVIEWER_ASSIGNMENT',
         status: 'delivered',
       });
     }
 
-    await client.from('email_notifications').insert(notificationsToInsert);
+    if (notificationsToInsert.length > 0) {
+      await client.from('email_notifications').insert(notificationsToInsert);
+    }
 
     try {
-      await sendGoogleChatNotification({
+      await sendNotificationEmailEvent({
         event: 'new_assignment',
         applicationId: targetId,
         companyName: form1.company.name,
@@ -565,7 +520,6 @@ async function saveViaSupabaseClient(
               name: r1Obj.name,
               email: r1Obj.email,
               voted: false,
-              webhookUrl: r1Obj.googleChatWebhookUrl,
               reviewToken: reviewTokens.r1,
             }
           : undefined,
@@ -575,14 +529,13 @@ async function saveViaSupabaseClient(
               name: r2Obj.name,
               email: r2Obj.email,
               voted: false,
-              webhookUrl: r2Obj.googleChatWebhookUrl,
               reviewToken: reviewTokens.r2,
             }
           : undefined,
         appUrl: appBaseUrl,
       });
     } catch {
-      // Never fail Jotform webhook response if Google Chat is unavailable
+      // Never fail Jotform webhook response if SMTP is unavailable
     }
   }
 
@@ -671,18 +624,6 @@ async function saveViaDirectPostgres(
         );
       }
 
-      try {
-        await sendGoogleChatNotification({
-          event: 'form2_received',
-          applicationId: existing.id,
-          companyName: 'Applicant Company',
-          productName: existing.product_name || 'Grant Application',
-          appUrl: appBaseUrl,
-        });
-      } catch {
-        // silent
-      }
-
       return {
         applicationId: existing.id,
         isForm2: true,
@@ -745,16 +686,9 @@ async function saveViaDirectPostgres(
 
   let pgAnalysts: AnalystProfile[] = DEFAULT_MRANTI_ANALYSTS;
   try {
-    let aRes;
-    try {
-      aRes = await pool.query(
-        `SELECT id, name, email, specialization, active_cases_count, is_active, google_chat_webhook_url FROM analysts ORDER BY id ASC`
-      );
-    } catch {
-      aRes = await pool.query(
-        `SELECT id, name, email, specialization, active_cases_count, is_active FROM analysts ORDER BY id ASC`
-      );
-    }
+    const aRes = await pool.query(
+      `SELECT id, name, email, specialization, active_cases_count, is_active FROM analysts ORDER BY id ASC`
+    );
     if (aRes.rows.length > 0) {
       pgAnalysts = aRes.rows.map((a: any) => ({
         id: a.id,
@@ -763,7 +697,6 @@ async function saveViaDirectPostgres(
         specialization: a.specialization || 'MRANTI Grant Analyst',
         activeCasesCount: Number(a.active_cases_count || 0),
         isActive: a.is_active !== false,
-        googleChatWebhookUrl: a.google_chat_webhook_url || undefined,
       }));
     }
   } catch {
@@ -873,7 +806,7 @@ async function saveViaDirectPostgres(
     const r1Obj = pgAnalysts.find((a) => a.id === pgReviewer1Id);
     const r2Obj = pgAnalysts.find((a) => a.id === pgReviewer2Id);
     try {
-      await sendGoogleChatNotification({
+      await sendNotificationEmailEvent({
         event: 'new_assignment',
         applicationId: targetId,
         companyName: form1.company.name,
@@ -887,7 +820,6 @@ async function saveViaDirectPostgres(
               name: r1Obj.name,
               email: r1Obj.email,
               voted: false,
-              webhookUrl: r1Obj.googleChatWebhookUrl,
               reviewToken: pgReviewTokens.r1,
             }
           : undefined,
@@ -897,7 +829,6 @@ async function saveViaDirectPostgres(
               name: r2Obj.name,
               email: r2Obj.email,
               voted: false,
-              webhookUrl: r2Obj.googleChatWebhookUrl,
               reviewToken: pgReviewTokens.r2,
             }
           : undefined,

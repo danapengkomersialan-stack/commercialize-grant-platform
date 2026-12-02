@@ -124,7 +124,6 @@ export const analysts = pgTable('analysts', {
   specialization: text('specialization').default('Commercial & Technical Due Diligence'),
   activeCasesCount: integer('active_cases_count').notNull().default(0),
   isActive: boolean('is_active').notNull().default(true),
-  googleChatWebhookUrl: text('google_chat_webhook_url'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 

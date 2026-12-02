@@ -44,7 +44,6 @@ import {
   DollarSign,
   ShieldCheck,
   FileCode,
-  MessageSquare,
   Users,
   ClipboardCheck,
   AlertTriangle,
@@ -66,7 +65,7 @@ interface GrantCRMProps {
   onAssignAnalyst: (appId: string, analystId: string) => void;
   onUpdateStatus: (appId: string, status: GrantStatus) => void;
   onOpenEmailCenterWithRecipient?: (app: GrantApplication) => void;
-  onPingGoogleChat?: (app: GrantApplication) => Promise<void> | void;
+  onSendEmailReminder?: (app: GrantApplication) => Promise<void> | void;
   onDataRefresh?: () => void;
   onSyncFromSupabase?: () => Promise<any> | void;
   isSyncingDb?: boolean;
@@ -133,7 +132,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
   onAssignAnalyst,
   onUpdateStatus,
   onOpenEmailCenterWithRecipient,
-  onPingGoogleChat,
+  onSendEmailReminder,
   onDataRefresh,
   onSyncFromSupabase,
   isSyncingDb = false,
@@ -158,7 +157,7 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
     | 'shortlisted'
     | 'rejected_prescreening'
   >('all');
-  const [pingingAppId, setPingingAppId] = useState<string | null>(null);
+  const [remindingAppId, setRemindingAppId] = useState<string | null>(null);
   const [selectedAppForDetail, setSelectedAppForDetail] = useState<GrantApplication | null>(null);
   const [copiedForm2Link, setCopiedForm2Link] = useState(false);
   const [dossierTab, setDossierTab] = useState<'overview' | 'form1' | 'scoring' | 'form2' | 'documents' | 'raw'>('overview');
@@ -172,13 +171,13 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
     setQueueFilter('all');
   };
 
-  const triggerPingGoogleChat = async (app: GrantApplication) => {
-    if (!onPingGoogleChat) return;
-    setPingingAppId(app.id);
+  const triggerEmailReminder = async (app: GrantApplication) => {
+    if (!onSendEmailReminder) return;
+    setRemindingAppId(app.id);
     try {
-      await onPingGoogleChat(app);
+      await onSendEmailReminder(app);
     } finally {
-      setPingingAppId(null);
+      setRemindingAppId(null);
     }
   };
 
@@ -668,15 +667,15 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                             {t.prescreenBtn}
                           </button>
                           <div className="flex items-center gap-1">
-                            {onPingGoogleChat && summary.voteCount < 2 && (
+                            {onSendEmailReminder && summary.voteCount < 2 && (
                               <button
                                 type="button"
-                                onClick={() => void triggerPingGoogleChat(app)}
-                                disabled={pingingAppId === app.id}
-                                title="Send Google Chat Space reminder to assigned analysts"
+                                onClick={() => void triggerEmailReminder(app)}
+                                disabled={remindingAppId === app.id}
+                                title="Send private email reminder to pending assigned analyst(s)"
                                 className="p-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded border border-emerald-200 disabled:opacity-50"
                               >
-                                <MessageSquare className="w-3.5 h-3.5" />
+                                <Mail className="w-3.5 h-3.5" />
                               </button>
                             )}
                             <button
@@ -831,15 +830,15 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                         >
                           {t.reviewBtn}
                         </button>
-                        {onPingGoogleChat && summary.voteCount < 2 && (
+                        {onSendEmailReminder && summary.voteCount < 2 && (
                           <button
                             type="button"
-                            onClick={() => void triggerPingGoogleChat(app)}
-                            disabled={pingingAppId === app.id}
-                            title="Ping Google Chat Space reminder"
+                            onClick={() => void triggerEmailReminder(app)}
+                            disabled={remindingAppId === app.id}
+                            title="Send private email reminder to pending analyst(s)"
                             className="p-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded hover:bg-emerald-100 disabled:opacity-50"
                           >
-                            <MessageSquare className="w-3.5 h-3.5" />
+                            <Mail className="w-3.5 h-3.5" />
                           </button>
                         )}
                         <button
@@ -1242,6 +1241,21 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                                 <strong>Rejection Reason:</strong> {selectedAppForDetail.rejectionReason}
                               </div>
                             )}
+                            {onOpenEmailCenterWithRecipient &&
+                              (summary.outcome === 'rejected' || selectedAppForDetail.status === 'rejected') && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const target = selectedAppForDetail;
+                                    setSelectedAppForDetail(null);
+                                    onOpenEmailCenterWithRecipient(target);
+                                  }}
+                                  className="mt-2 w-full py-1.5 px-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-md font-bold text-[11px] flex items-center justify-center gap-1.5 shadow-2xs transition-colors"
+                                >
+                                  <Mail className="w-3.5 h-3.5" />
+                                  <span>Send Rejection Email (Manual)</span>
+                                </button>
+                              )}
                             {v1?.justification && summary.voteCount === 2 && !selectedAppForDetail.rejectionReason && (
                               <div className="text-[10px] text-slate-500 italic mt-1 line-clamp-2">
                                 "{v1.justification}"
@@ -1810,15 +1824,15 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                         </span>
                       </div>
 
-                      {onPingGoogleChat && (
+                      {onSendEmailReminder && summary.voteCount < 2 && (
                         <button
                           type="button"
-                          onClick={() => void triggerPingGoogleChat(selectedAppForDetail)}
-                          disabled={pingingAppId === selectedAppForDetail.id}
+                          onClick={() => void triggerEmailReminder(selectedAppForDetail)}
+                          disabled={remindingAppId === selectedAppForDetail.id}
                           className="px-3 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 transition-all disabled:opacity-50"
                         >
-                          <MessageSquare className="w-3.5 h-3.5" />
-                          {pingingAppId === selectedAppForDetail.id ? 'Pinging...' : 'Ping Google Chat'}
+                          <Mail className="w-3.5 h-3.5" />
+                          {remindingAppId === selectedAppForDetail.id ? 'Sending...' : 'Email Reminder'}
                         </button>
                       )}
 
@@ -1875,15 +1889,31 @@ export const GrantCRM: React.FC<GrantCRMProps> = ({
                   )}
 
                   {summary.outcome === 'rejected' && (
-                    <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-950 space-y-1.5">
-                      <div className="flex items-start gap-2.5">
-                        <XCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-                        <div className="text-xs">
-                          <div className="font-bold">2 Do not shortlist votes — Rejected</div>
-                          <p className="text-[11px] text-rose-800">
-                            Both analysts voted Do not shortlist. Applicant email includes the one-line prescreening reason below:
-                          </p>
+                    <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-950 space-y-2">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="flex items-start gap-2.5">
+                          <XCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                          <div className="text-xs">
+                            <div className="font-bold">2 Do not shortlist votes — Rejected</div>
+                            <p className="text-[11px] text-rose-800">
+                              Both analysts voted Do not shortlist. No automatic applicant email was sent — send manually when ready.
+                            </p>
+                          </div>
                         </div>
+                        {onOpenEmailCenterWithRecipient && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const target = selectedAppForDetail;
+                              setSelectedAppForDetail(null);
+                              onOpenEmailCenterWithRecipient(target);
+                            }}
+                            className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold text-[11px] flex items-center gap-1.5 shadow-2xs shrink-0 transition-colors"
+                          >
+                            <Mail className="w-3.5 h-3.5" />
+                            <span>Send Rejection Email (Manual)</span>
+                          </button>
+                        )}
                       </div>
                       {selectedAppForDetail.rejectionReason && (
                         <div className="p-2.5 bg-white rounded-lg border border-rose-200 text-[11px] text-rose-900 font-medium">

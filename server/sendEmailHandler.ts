@@ -1,8 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
-  sendGoogleChatNotification,
-  type GoogleChatEventPayload,
-} from './googleChatNotifier.ts';
+  getSmtpConfig,
+  isValidEmailAddress,
+  sendNotificationEmailEvent,
+  type EmailEventPayload,
+} from './emailNotifier.ts';
 
 function sendJson(res: ServerResponse, statusCode: number, body: Record<string, any>) {
   res.statusCode = statusCode;
@@ -31,7 +33,7 @@ function readJsonBody(req: IncomingMessage): Promise<Record<string, any>> {
     req.on('data', (chunk: Buffer) => {
       total += chunk.length;
       if (total > 256 * 1024) {
-        reject(new Error('Notification payload too large.'));
+        reject(new Error('Email payload too large.'));
         req.destroy();
         return;
       }
@@ -70,16 +72,27 @@ export function inferOriginFromRequest(req: IncomingMessage): string | undefined
   return `${proto}://${forwardedHost}`.replace(/\/+$/, '');
 }
 
-export async function handleNotifyChatRequest(
+const ALLOWED_EVENTS = new Set([
+  'new_assignment',
+  'prescreening_outcome',
+  'reminder',
+  'manual_rejection',
+]);
+
+export async function handleSendEmailRequest(
   req: IncomingMessage,
   res: ServerResponse
 ): Promise<void> {
   const method = (req.method || 'GET').toUpperCase();
 
   if (method === 'GET') {
+    const cfg = getSmtpConfig();
     sendJson(res, 200, {
       ok: true,
-      configured: Boolean(process.env.GOOGLE_CHAT_WEBHOOK_URL?.trim()),
+      configured: cfg.configured,
+      host: cfg.host,
+      port: cfg.port,
+      coordinatorEmail: cfg.coordinatorEmail,
     });
     return;
   }
@@ -90,24 +103,17 @@ export async function handleNotifyChatRequest(
   }
 
   try {
-    const body = (await readJsonBody(req)) as Partial<GoogleChatEventPayload>;
-    if (!body.event) {
+    const body = (await readJsonBody(req)) as Partial<EmailEventPayload>;
+    if (!body.event || !ALLOWED_EVENTS.has(body.event)) {
       sendJson(res, 400, {
         ok: false,
-        error: 'Missing required field: event.',
+        error:
+          'Unsupported email event. Only analyst/coordinator workflow notifications and manual applicant rejection emails are permitted.',
       });
       return;
     }
 
-    if (body.event === 'test_analyst') {
-      if (!body.reviewer1?.name) {
-        sendJson(res, 400, {
-          ok: false,
-          error: 'Missing analyst details for private Space test.',
-        });
-        return;
-      }
-    } else if (!body.applicationId || !body.companyName) {
+    if (!body.applicationId || !body.companyName) {
       sendJson(res, 400, {
         ok: false,
         error: 'Missing required fields: event, applicationId, and companyName.',
@@ -115,23 +121,46 @@ export async function handleNotifyChatRequest(
       return;
     }
 
-    const result = await sendGoogleChatNotification({
-      ...(body as GoogleChatEventPayload),
-      applicationId: body.applicationId || 'TEST-PING',
-      companyName: body.companyName || 'MRANTI Private Space Check',
+    if (body.event === 'manual_rejection') {
+      if (!body.recipientEmail || !isValidEmailAddress(body.recipientEmail)) {
+        sendJson(res, 400, {
+          ok: false,
+          error: 'Valid applicant recipientEmail is required for manual rejection email.',
+        });
+        return;
+      }
+      if (!body.subject?.trim() || !body.body?.trim()) {
+        sendJson(res, 400, {
+          ok: false,
+          error: 'Subject and email body are required.',
+        });
+        return;
+      }
+    }
+
+    const result = await sendNotificationEmailEvent({
+      ...(body as EmailEventPayload),
       appUrl: body.appUrl || inferOriginFromRequest(req),
     });
+
+    if (body.event === 'manual_rejection' && result.skipped) {
+      sendJson(res, 503, {
+        ok: false,
+        skipped: true,
+        error: result.error || 'SMTP is not configured on the server.',
+      });
+      return;
+    }
 
     sendJson(res, result.ok ? 200 : 502, {
       ok: result.ok,
       skipped: Boolean(result.skipped),
-      statusCode: result.statusCode,
       error: result.error,
       mode: result.mode,
       deliveredTargets: result.deliveredTargets,
     });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Unexpected chat notification error';
+    const message = err instanceof Error ? err.message : 'Unexpected email delivery error';
     sendJson(res, 400, { ok: false, error: message });
   }
 }

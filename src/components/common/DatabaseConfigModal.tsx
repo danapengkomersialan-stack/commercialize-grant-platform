@@ -154,12 +154,10 @@ CREATE TABLE IF NOT EXISTS analysts (
     specialization VARCHAR(255) DEFAULT 'Commercial & Technical Due Diligence',
     active_cases_count INTEGER DEFAULT 0 NOT NULL,
     is_active BOOLEAN DEFAULT TRUE NOT NULL,
-    google_chat_webhook_url TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
 ALTER TABLE analysts ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE NOT NULL;
-ALTER TABLE analysts ADD COLUMN IF NOT EXISTS google_chat_webhook_url TEXT;
 CREATE INDEX IF NOT EXISTS idx_analysts_email ON analysts(email);
 ALTER TABLE analysts ENABLE ROW LEVEL SECURITY;
 DO $$ 
@@ -385,9 +383,9 @@ ON CONFLICT (email) DO NOTHING;`;
                   <div className="p-3 flex items-center justify-between">
                     <div>
                       <strong className="text-slate-900 font-mono">analysts</strong>
-                      <span className="text-slate-500 block text-[11px]">MRANTI Analysts Directory (ID, Name, Email, Specialization, Active Status, Private Chat Webhook)</span>
+                      <span className="text-slate-500 block text-[11px]">MRANTI Analysts Directory (ID, Name, Email, Specialization, Active Status)</span>
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">8 columns</span>
+                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[10px]">7 columns</span>
                   </div>
                   <div className="p-3 flex items-center justify-between">
                     <div>
